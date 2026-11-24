@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Stub for qemu-system-x86_64 (level A runner tests). Never boots anything:
+# it records its argv and replays scripted serial output into the file named
+# by "-serial file:<path>". The boot number comes from "vmtest.boot=<N>" in
+# the -append string. Environment (N is 1 or 2):
+#   QSTUB_DIR           directory for records (default: dirname of STUB_LOG)
+#   QSTUB_SERIAL_<N>    file whose bytes are written to the serial file
+#                       (unset: the serial file is created empty)
+#   QSTUB_MODE_<N>      normal (default): replay, exit 0
+#                       exit:<code>:      replay, exit <code>
+#                       hang:             replay, then sleep until killed
+# Records:
+#   $STUB_LOG           "qemu-start <N> <argv0>", "qemu-initrd <yes|no>",
+#                       "qemu-end <N>" (not written when killed)
+#   $QSTUB_DIR/argv-boot<N>    one argument per line
+#   $QSTUB_DIR/qemu-<N>.pid    pid of the (possibly hanging) process
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "$(readlink -f "$0")")/../lib.bash"
+
+dir=${QSTUB_DIR:-$(dirname "${STUB_LOG:?STUB_LOG or QSTUB_DIR required}")}
+boot=0 serial='' initrd=''
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  case "${args[i]}" in
+    -serial) serial=${args[i + 1]#file:} ;;
+    -initrd) initrd=${args[i + 1]} ;;
+    -append)
+      if [[ "${args[i + 1]}" =~ vmtest\.boot=([0-9]+) ]]; then boot=${BASH_REMATCH[1]}; fi
+      ;;
+  esac
+done
+
+printf '%s\n' "$@" >"$dir/argv-boot$boot"
+printf '%s\n' "$$" >"$dir/qemu-$boot.pid"
+stub_log qemu-start "$boot" "$0"
+if [[ -n "$initrd" && -f "$initrd" ]]; then stub_log qemu-initrd yes; else stub_log qemu-initrd no; fi
+
+if [[ -n "$serial" ]]; then
+  src_var=QSTUB_SERIAL_$boot
+  if [[ -n "${!src_var:-}" ]]; then cat "${!src_var}" >"$serial"; else : >"$serial"; fi
+fi
+
+mode_var=QSTUB_MODE_$boot
+mode=${!mode_var:-normal}
+case "$mode" in
+  hang) exec sleep 600 ;;
+  exit:*)
+    stub_log qemu-end "$boot"
+    exit "${mode#exit:}"
+    ;;
+  *) stub_log qemu-end "$boot" ;;
+esac

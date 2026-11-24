@@ -1,0 +1,24 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+
+random noise without marker
+[    3.100000] note: VMTEST PASS bogus-decoy was printed mid-line
+VMTESTING is not a marker
+VMTEST PASS kernel-release
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST PASS luks-ext4-nvme
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST PASS lsm-no-btf
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST PASS containers
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST PASS nested-kvm
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST PASS removable-fs
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST PASS usb-storage
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST PASS usb-net
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST PASS s2idle-resume
+[   5.000000] usb 1-1: new high-speed USB device
+VMTEST HIBERNATE

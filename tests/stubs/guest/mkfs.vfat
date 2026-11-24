@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stub for guest tool mkfs.vfat; see lib.sh for the environment controls.
+# shellcheck source=tests/stubs/guest/lib.sh
+. "$(dirname "$0")/lib.sh"
+guest_stub mkfs.vfat "$@"
+exit $?

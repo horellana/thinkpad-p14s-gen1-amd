@@ -1,0 +1,3 @@
+[    0.000000] boot two
+VMTEST PASS hibernate-resume
+VMTEST DONE

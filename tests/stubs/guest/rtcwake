@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stub for guest tool rtcwake; see lib.sh for the environment controls.
+# shellcheck source=tests/stubs/guest/lib.sh
+. "$(dirname "$0")/lib.sh"
+guest_stub rtcwake "$@"
+exit $?
