@@ -241,7 +241,7 @@ without_module() {
   done
   ((run_at > 0 && rm_at > run_at && net_at > run_at && pull_at > run_at)) || { echo "options missing: $line"; return 1; }
   ((image_at > rm_at && image_at > net_at + 1 && image_at > pull_at)) || { echo "image not after options: $line"; return 1; }
-  run command grep -c 'pull' "$STUB_LOG"
+  run command grep -Ec '^docker pull( |$)' "$STUB_LOG"
   [[ $output == 0 ]]
 }
 
