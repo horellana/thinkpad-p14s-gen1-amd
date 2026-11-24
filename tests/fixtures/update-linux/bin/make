@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Fixture stand-in for the kernel's `make olddefconfig` / `make savedefconfig`
+# (the unit manifest has no make). Logs argv to $STUB_LOG. Works in the current
+# directory or in -C DIR, on $KCONFIG_CONFIG (default .config).
+#   olddefconfig   fails when the file FAIL_OLDDEFCONFIG exists in the tree;
+#                  otherwise appends CONFIG_NEW_SYMBOL_FOO=y if absent
+#   savedefconfig  copies the config to ./defconfig
+#   anything else  exit 2
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log make "$@"
+
+dir=.
+config=.config
+targets=()
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  arg=${args[i]}
+  case "$arg" in
+    -C) dir=${args[i + 1]:-.}; i=$((i + 1)) ;;
+    -C*) dir=${arg#-C} ;;
+    KCONFIG_CONFIG=*) config=${arg#KCONFIG_CONFIG=} ;;
+    *=*) ;;
+    -*) ;;
+    *) targets+=("$arg") ;;
+  esac
+done
+
+cd "$dir"
+for target in "${targets[@]}"; do
+  case "$target" in
+    olddefconfig)
+      if [[ -e FAIL_OLDDEFCONFIG ]]; then
+        echo "make: *** [olddefconfig] Error 2 (fixture)" >&2
+        exit 2
+      fi
+      [[ -f "$config" ]] || { echo "make: no $config" >&2; exit 2; }
+      command grep -qx 'CONFIG_NEW_SYMBOL_FOO=y' "$config" ||
+        echo 'CONFIG_NEW_SYMBOL_FOO=y' >>"$config"
+      ;;
+    savedefconfig)
+      [[ -f "$config" ]] || { echo "make: no $config" >&2; exit 2; }
+      cp "$config" defconfig
+      ;;
+    *)
+      echo "make fixture: unsupported target $target" >&2
+      exit 2
+      ;;
+  esac
+done

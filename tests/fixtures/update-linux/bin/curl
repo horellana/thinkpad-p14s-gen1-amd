@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Fixture wrapper around the real curl: logs argv to $STUB_LOG, and exits 28
+# (operation timed out) without any I/O when an argument contains
+# $CURL_STUB_TIMEOUT_MATCH. Everything else goes to the real curl ($REAL_CURL).
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log curl "$@"
+
+if [[ -n "${CURL_STUB_TIMEOUT_MATCH:-}" ]]; then
+  for arg in "$@"; do
+    if [[ "$arg" == *"$CURL_STUB_TIMEOUT_MATCH"* ]]; then
+      echo "curl: (28) Operation timed out (fixture)" >&2
+      exit 28
+    fi
+  done
+fi
+exec "${REAL_CURL:?REAL_CURL must name the real curl}" "$@"

@@ -1,0 +1,19 @@
+;;; Fixture following Interface A. This file is only updated via
+;;; scripts/update-linux.sh; never edit the version or the hash by hand.
+(define-module (thinkpad-p14s-gen1-amd packages linux)
+  #:use-module (guix packages)
+  #:use-module (guix download))
+
+(define %linux-version "@VERSION@")
+(define %linux-hash "@HASH@")
+
+(define-public linux-thinkpad-p14s-gen1-amd
+  (package
+    (name "linux-thinkpad-p14s-gen1-amd")
+    (version %linux-version)
+    (source (origin
+              (method url-fetch)
+              (uri (string-append "https://cdn.kernel.org/pub/linux/kernel/v"
+                                  (car (string-split version #\.))
+                                  ".x/linux-" version ".tar.xz"))
+              (sha256 (base32 %linux-hash))))))
