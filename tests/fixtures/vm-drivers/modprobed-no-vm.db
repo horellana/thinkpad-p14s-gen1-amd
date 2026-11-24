@@ -1,0 +1,9 @@
+nvme
+dm_crypt
+xhci_pci
+usbhid
+hid_generic
+amdgpu
+r8169
+iwlwifi
+btusb
