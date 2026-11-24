@@ -32,10 +32,10 @@ setup() {
   [[ "$(command grep -cF "$hash" "$SCM")" -eq 1 ]]
 }
 
-@test "T71 scripts and the checker contain no non-ASCII bytes" {
-  files=(scripts/* "$CHECKER")
-  run command grep -lP '[^\x00-\x7F]' "${files[@]}"
+@test "T71 scripts (recursively) and the checker contain no non-ASCII bytes" {
+  run command grep -rlP '[^\x00-\x7F]' scripts "$CHECKER"
   echo "$output"
+  # grep: 0 = files with non-ASCII bytes (listed above), 1 = clean, 2 = error
   [[ "$status" -eq 1 ]]
 }
 
