@@ -1,0 +1,7 @@
+# Fixture keep list for the unit tests (not the real keep-modules.list).
+
+exfat
+   
+# a comment_only_word that must never become a module
+hid-generic
+overlay
