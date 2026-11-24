@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Post-build checks: the source tarball's detached signature against the
+# pinned kernel.org keyring (offline), and the kernel's modules directory.
+# Both checks always run; exit 1 if either fails.
+set -uo pipefail
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$repo" || exit 1
+# shellcheck source=scripts/lib/kernel-release.sh
+. "$repo/scripts/lib/kernel-release.sh"
+
+linux_scm=$repo/channel/thinkpad-p14s-gen1-amd/packages/linux.scm
+failed=0
+fail() { printf 'FAIL %s\n' "$1"; failed=1; }
+
+version=$(command sed -n -E 's/^.*\(define[[:space:]]+%linux-version[[:space:]]+"([^"]*)".*$/\1/p' "$linux_scm" 2>/dev/null | head -n 1)
+release=$(kernel_release "$linux_scm") || release=''
+
+check_signature() {
+  local src sig tmp
+  [[ -n "$version" ]] || { fail "signature: cannot read the kernel version from $linux_scm"; return; }
+  sig=$repo/keys/signatures/linux-$version.tar.sign
+  [[ -f "$sig" ]] || { fail "signature: missing $sig"; return; }
+  src=$(guix build -S -L "$repo/channel" linux-thinkpad-p14s-gen1-amd | tail -n 1)
+  [[ -f "$src" ]] || { fail "signature: no source tarball from guix build -S (got '$src')"; return; }
+  tmp=$(mktemp -d)
+  if ! xz -dc "$src" >"$tmp/linux.tar" 2>/dev/null; then
+    fail "signature: cannot decompress $src"
+  elif GNUPGHOME=$tmp gpgv --keyring "$repo/keys/kernel-org.gpg" "$sig" "$tmp/linux.tar" >"$tmp/gpgv.log" 2>&1; then
+    printf 'PASS signature: linux-%s.tar verified against keys/kernel-org.gpg\n' "$version"
+  else
+    fail "signature: linux-$version.tar does not verify against keys/kernel-org.gpg"
+    command sed 's/^/  /' "$tmp/gpgv.log"
+  fi
+  rm -rf "$tmp"
+}
+
+check_modules() {
+  local dir
+  if [[ -z "$release" ]]; then
+    fail "modules: cannot derive the kernel release from $linux_scm (expected lib/modules/<release>)"
+    return
+  fi
+  dir=${VERIFY_KERNEL_OUT:?VERIFY_KERNEL_OUT is not set}/lib/modules/$release
+  if [[ -d "$dir" ]]; then
+    printf 'PASS modules: %s\n' "$dir"
+  else
+    fail "modules: missing directory $dir (expected lib/modules/$release)"
+  fi
+}
+
+check_signature
+check_modules
+exit "$failed"
