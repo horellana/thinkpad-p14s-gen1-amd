@@ -83,17 +83,25 @@ case "$(vcmp "$latest" "$current")" in
   -1) die "upstream $latest is older than the package version $current" ;;
 esac
 
-major=${latest%%.*}
-base="$mirror/v$major.x/linux-$latest"
-fetch "$base.tar.xz" "$tmp/linux-$latest.tar.xz" || die "cannot download $base.tar.xz"
-fetch "$base.tar.sign" "$tmp/linux-$latest.tar.sign" || die "cannot download $base.tar.sign"
+# fetch_verified VER: download linux-VER.tar.xz and .tar.sign into $tmp and
+# check the signature, which kernel.org makes over the uncompressed tar.
+fetch_verified() {
+  local ver=$1 base
+  base="$mirror/v${ver%%.*}.x/linux-$ver"
+  fetch "$base.tar.xz" "$tmp/linux-$ver.tar.xz" || die "cannot download $base.tar.xz"
+  fetch "$base.tar.sign" "$tmp/linux-$ver.tar.sign" || die "cannot download $base.tar.sign"
+  xz -dc "$tmp/linux-$ver.tar.xz" >"$tmp/linux-$ver.tar" ||
+    die "cannot decompress linux-$ver.tar.xz"
+  gpgv --keyring "$keyring" "$tmp/linux-$ver.tar.sign" "$tmp/linux-$ver.tar" 2>/dev/null ||
+    die "signature verification failed for linux-$ver.tar"
+  rm -f "$tmp/linux-$ver.tar"
+}
 
-# kernel.org signs the uncompressed tar, not the .tar.xz.
-xz -dc "$tmp/linux-$latest.tar.xz" >"$tmp/linux-$latest.tar" ||
-  die "cannot decompress linux-$latest.tar.xz"
-gpgv --keyring "$keyring" "$tmp/linux-$latest.tar.sign" "$tmp/linux-$latest.tar" 2>/dev/null ||
-  die "signature verification failed for linux-$latest.tar"
-rm -f "$tmp/linux-$latest.tar"
+kmake() { # TREE TARGET
+  guix shell -m "$repo/manifest-kernel.scm" -- make -C "$1" "$2"
+}
+
+fetch_verified "$latest"
 
 hash=$(guix hash "$tmp/linux-$latest.tar.xz") || die "guix hash failed"
 [[ "$hash" =~ ^[0-9a-z]+$ ]] || die "unexpected guix hash output: $hash"
@@ -101,15 +109,19 @@ hash=$(guix hash "$tmp/linux-$latest.tar.xz") || die "guix hash failed"
 new_defconfig=
 mm() { local -a p; IFS=. read -ra p <<<"$1"; echo "${p[0]}.${p[1]}"; }
 if [[ "$(mm "$latest")" != "$(mm "$current")" ]]; then
-  mkdir "$tmp/src"
+  fetch_verified "$current"
+  mkdir "$tmp/old" "$tmp/src"
+  tar -xf "$tmp/linux-$current.tar.xz" -C "$tmp/old" || die "cannot unpack linux-$current.tar.xz"
   tar -xf "$tmp/linux-$latest.tar.xz" -C "$tmp/src" || die "cannot unpack linux-$latest.tar.xz"
+  old_tree="$tmp/old/linux-$current"
   tree="$tmp/src/linux-$latest"
-  cp "$defconfig" "$tree/.config"
-  guix shell -m "$repo/manifest-kernel.scm" -- make -C "$tree" olddefconfig >&2 ||
-    die "make olddefconfig failed"
-  cp "$tree/.config" "$tmp/expanded.config"
-  guix shell -m "$repo/manifest-kernel.scm" -- make -C "$tree" savedefconfig >&2 ||
-    die "make savedefconfig failed"
+  # full old configuration, so only symbols new to the series are listed
+  cp "$defconfig" "$old_tree/.config"
+  kmake "$old_tree" olddefconfig >&2 || die "make olddefconfig failed (linux-$current)"
+  cp "$old_tree/.config" "$tree/.config"
+  kmake "$tree" listnewconfig >"$tmp/newsyms" || die "make listnewconfig failed"
+  kmake "$tree" olddefconfig >&2 || die "make olddefconfig failed"
+  kmake "$tree" savedefconfig >&2 || die "make savedefconfig failed"
   [[ -s "$tree/defconfig" ]] || die "savedefconfig produced no defconfig"
   new_defconfig="$tree/defconfig"
 fi
@@ -125,14 +137,8 @@ if [[ -n "$new_defconfig" ]]; then
   def_new=$(mktemp "$(dirname "$defconfig")/.defconfig.XXXXXX")
   cp "$new_defconfig" "$def_new"
   chmod --reference="$defconfig" "$def_new"
-  # symbols the old defconfig did not mention, with the value olddefconfig chose
-  echo "New symbols after olddefconfig:"
-  command grep -E '^(CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set)' \
-    "$tmp/expanded.config" | while IFS= read -r line; do
-    sym=${line#\# }
-    sym=${sym%%[= ]*}
-    command grep -Eq "^(# )?$sym([= ]|\$)" "$defconfig" || echo "$line"
-  done
+  echo "New symbols in the new series:"
+  cat "$tmp/newsyms"
   mv "$def_new" "$defconfig"
   def_new=
 fi
