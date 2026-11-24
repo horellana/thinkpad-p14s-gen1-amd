@@ -36,6 +36,17 @@ The script MUST verify kernel.org's OpenPGP signature of the tarball before writ
 - **WHEN** the signature does not verify or cannot be downloaded
 - **THEN** the script exits with a non-zero code and the repository is left unchanged
 
+### Requirement: Verified signature kept in the repository
+After a successful update the script SHALL store the verified `linux-<version>.tar.sign` under `keys/signatures/`, written only together with the new version and hash.
+
+#### Scenario: Signature stored
+- **WHEN** the script updates the package to a new version
+- **THEN** `keys/signatures/linux-<version>.tar.sign` exists and verifies the new version's `.tar` with the pinned keyring
+
+#### Scenario: Failed update leaves no signature
+- **WHEN** an update aborts before writing the package
+- **THEN** no new signature file is written
+
 ### Requirement: Network failures without partial effects
 Every network request made by the script SHALL have an explicit timeout, and any network or format error MUST abort without leaving half-modified files.
 

@@ -42,6 +42,17 @@ The build MUST fail if the final `.config` does not contain, with the expected v
 - **WHEN** every option in the list has its expected value
 - **THEN** the build continues without intervention
 
+### Requirement: Package-defined initrd modules
+The package SHALL declare its own default initrd module list, limited to what this laptop needs to boot (NVMe, dm-crypt, xHCI, USB HID) plus what Guix test VMs need (virtio, 9p, cirrus-qemu), and every module on that list MUST exist in the built kernel.
+
+#### Scenario: Default operating system builds
+- **WHEN** an `operating-system` that does not set `initrd-modules` uses this kernel and `guix system build` runs
+- **THEN** the initrd builds without kernel-module-not-found errors
+
+#### Scenario: Module list matches the kernel
+- **WHEN** the package's initrd module list is compared with the kernel's configuration
+- **THEN** every listed module is enabled as `m` or `y`
+
 ### Requirement: System boot with LUKS
 A system configuration using this kernel with root on LUKS over NVMe and ext4 SHALL build with `guix system build`, including an initrd containing every module it requests.
 

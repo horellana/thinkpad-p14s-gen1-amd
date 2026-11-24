@@ -209,3 +209,208 @@ S1–S4 depend only on S0. Never run S1 and S3 slow tests at once (CPU + unpacke
 Docs (doc-writer, no slice): `README.md` (introduction snippet in exact
 `make-channel-introduction` form), `CLAUDE.md`, `docs/{measurement,modprobed-db,manual-checks,install}.md`, `docs/results/*`.
 `.guix-authorizations`, keyring branch and commits: orchestrator.
+
+---
+
+# Part 2 — VM verification and pipeline (tasks group 7)
+
+Planned by test-planner; open questions settled by the user (design D13):
+own initrd module list in the package, signature stored in the repo, `slow`
+stage sources the tarball from `guix build -S`, s2idle woken by RTC wakealarm.
+
+## New level `vm`
+`tests/vm/*.bats`, tags `vm` + `level-a`|`level-b`. Run:
+`VM_KERNEL_OUT=<kernel store output> guix shell -m manifest.scm -- bats -r tests/vm --filter-tags vm`.
+Needs a built kernel and rw `/dev/kvm`; never builds the kernel. Missing
+prerequisite → skip with message, or fail when `VM_TESTS_REQUIRED=1` (set by
+verify.sh). Not picked up by the integration runs (separate directory).
+
+## Facts
+- `virtualized-operating-system` (gnu/system/vm.scm) adds `cirrus-qemu` to
+  `initrd-modules` for kernels ≥ 6.14. linux-libre's `base-initrd-modules`
+  property lists ~25 modules; a missing one fails with "kernel module not found".
+  The starting defconfig still has them; `localmodconfig` regeneration would drop them.
+- Guix busybox cannot join `manifest.scm` (applet symlinks clash). Guest-script
+  unit tests run under `sh`, are linted with `shellcheck -s sh`, and also run
+  under busybox ash when `BUSYBOX=<path>` is set. Add `cpio` to `manifest.scm`.
+- kernel.org `X.Y` → release `X.Y.0-p14s-gen1-amd`.
+
+## Interfaces (continuing A–E)
+F. `scripts/lib/kernel-release.sh` (sourced): `kernel_release <linux.scm>` prints
+   `<X.Y.Z>-p14s-gen1-amd` (X.Y → X.Y.0); exit 1, no output, unless exactly one
+   well-formed `%linux-version` define.
+
+G. `scripts/vm/guest-checks.sh` (POSIX sh). `/init` (from `scripts/vm/init.in`)
+   mounts proc/sys/dev/securityfs, runs it, `poweroff -f`. All paths prefixed by
+   `${VMTEST_ROOT:-}`; tools via PATH. Cmdline: `vmtest.boot=1|2`,
+   `vmtest.release=<expected>`, `vmtest.check_timeout=<s>`. Checks in order:
+   kernel-release, luks-ext4-nvme, lsm-no-btf, containers (overlay, namespaces,
+   veth, bridge, br_netfilter, nftables), nested-kvm, removable-fs (exfat, vfat,
+   ntfs3, isofs loop), usb-storage (one bound to `uas`, one to `usb-storage`),
+   usb-net (`cdc_ether`), s2idle-resume (`mem_sleep`=s2idle, RTC wakealarm via
+   `rtcwake -m freeze` or equivalent sysfs writes), hibernate-resume.
+   Serial lines exactly: `VMTEST PASS <check>`, `VMTEST FAIL <check>: <one-line detail>`,
+   `VMTEST HIBERNATE`, `VMTEST DONE`. Boot 1: checks 1–9, `HIBERNATE`, write
+   `disk` to `/sys/power/state`; returning success = resumed → PASS hibernate-resume,
+   DONE; error → FAIL, DONE. Boot 2: open LUKS swap, write maj:min to
+   `/sys/power/resume`; continuing = nothing resumed → FAIL hibernate-resume
+   "no hibernation image was resumed", DONE, no other checks. Per-check timeout;
+   failures never stop later checks; details collapsed to one line.
+
+H. `scripts/vm/make-initramfs.sh --kernel-out DIR --out FILE [--exclude-module NAME]...`:
+   `/init`, guest script, `<kernel-out>/lib/modules/<ver>/`, guest profile
+   (`VM_A_GUEST_PROFILE`, default from `scripts/vm/guest-manifest.scm`) and its
+   `guix gc -R` closure. Missing required tool → fail naming it, no output file.
+   `_`/`-` equivalent in module names.
+
+I. `scripts/vm/run-level-a.sh [--kernel-out DIR] [--initramfs FILE] [--timeout S]`.
+   Env (CLI > env > default): `VM_A_QEMU` (qemu-system-x86_64 on PATH),
+   `VM_A_KERNEL_OUT` (default `guix build -L <repo>/channel linux-thinkpad-p14s-gen1-amd`;
+   needs `bzImage` and `lib/modules/<ver>`), `VM_A_INITRAMFS` (skip generator),
+   `VM_A_TIMEOUT` (900 s per boot), `VM_A_CHECK_TIMEOUT` (120), `VM_A_KVM_DEVICE`
+   (/dev/kvm, checked rw first), `VM_A_WORKDIR` (mktemp -d), `VM_A_EXTRA_APPEND`,
+   `VM_A_MEMORY`/`VM_A_SMP` (untested). QEMU argv contains
+   `-enable-kvm -cpu host -nodefaults -no-reboot -kernel <out>/bzImage -initrd <f> -serial file:<workdir>/serial-boot<N>.log`,
+   `-append` with `console=ttyS0 panic=-1 vmtest.boot=<N> vmtest.release=<kernel_release> vmtest.check_timeout=<s>`,
+   devices nvme, qemu-xhci, usb-uas, usb-storage, usb-net, an RTC; the string
+   `virtio` nowhere. Boot 2 only after HIBERNATE seen and QEMU exited, same
+   drives, `vmtest.boot=2`. Output: one line per check in order, `PASS <check>` /
+   `FAIL <check>: <detail>`; missing result → `FAIL <check>: no result`. Timeout →
+   kill QEMU, `vm-a: timeout after <S>s waiting for VM results (boot <N>)` + last 50
+   serial lines on stderr. Early QEMU exit before DONE/HIBERNATE → fail at once
+   with exit status and serial tail. Exit 0 all pass; 1 FAIL/timeout/crash; 2 usage
+   or precondition. Workdir removed on success, kept and printed on failure.
+
+J. Level B: `scripts/vm/level-b-os.scm` (test OS: this kernel, docker service);
+   `scripts/vm/level-b.scm` evaluates to a `system-test` (marionette: `uname -r`
+   ends in `-p14s-gen1-amd`, `dockerd` running, `docker load` of a
+   `guix pack -f docker` store item then `docker run --rm --network none` exits 0).
+   Run: `guix build -L <repo>/channel -f scripts/vm/level-b.scm`.
+
+K. `scripts/verify.sh [--from STAGE] [--to STAGE]`; stages in order:
+   `unit integration slow build post-build system-build vm-a vm-b`; executables
+   `$VERIFY_STAGES_DIR/<stage>` (default `<repo>/scripts/stages/`). Prints
+   `==> <stage>` and `<stage>: pass (<n>s)`. Failure: last stderr line
+   `verify: FAILED at stage <stage>`, exit 1; usage errors (unknown stage/option,
+   missing value, inverted range) exit 2 listing stage names. Timings TSV
+   `$VERIFY_RESULTS_DIR/verify-<YYYYmmddTHHMMSSZ>.tsv` (default `<repo>/docs/results`),
+   header `stage\tstatus\tseconds\tstarted_utc`, row appended after each stage.
+   Kernel handoff: `build` stage's last stdout line = store path, exported as
+   `VERIFY_KERNEL_OUT` to later stages; when starting after `build`, use a preset
+   `VERIFY_KERNEL_OUT`, else `guix build --dry-run`; if anything "would be built"
+   exit 1 `verify: kernel is not built; run the build stage`, never compiling.
+   Stages: unit/integration/slow = CLAUDE.md commands (`slow` sets
+   `KERNEL_SOURCE_TARBALL` from `guix build -S -L <repo>/channel linux-thinkpad-p14s-gen1-amd`
+   when unset); build = `guix build -L <repo>/channel linux-thinkpad-p14s-gen1-amd`;
+   post-build = gpgv of the decompressed `guix build -S` tar against
+   `keys/kernel-org.gpg` using `keys/signatures/linux-<ver>.tar.sign` (offline, no
+   curl), and `$VERIFY_KERNEL_OUT/lib/modules/$(kernel_release)` exists, each
+   reported; system-build = `guix system build -L <repo>/channel tests/fixtures/system-config.scm`;
+   vm-a / vm-b = `VM_TESTS_REQUIRED=1 VM_KERNEL_OUT=$VERIFY_KERNEL_OUT bats -r tests/vm --filter-tags vm,level-a|level-b`.
+
+L. Package initrd modules (D13): `linux.scm` sets the package's initrd module
+   list (laptop: nvme, dm-crypt, xhci_pci, xhci_hcd, usbhid, hid_generic, plus
+   whatever the LUKS path needs; VM: virtio_pci, virtio_blk, virtio_net,
+   virtio_console, 9pnet, 9pnet_virtio, 9p, cirrus-qemu) via the property Guix's
+   `base-initrd-modules` reads. The list is exported or readable for tests.
+
+M. `update-linux.sh` additionally writes `keys/signatures/linux-<ver>.tar.sign`
+   (temp file + mv, with the other files, only after every check passed).
+
+Stub/helper changes (S0'): `tests/stubs/guix` gains `GUIX_STUB_BUILD_OUT`,
+`GUIX_STUB_SOURCE_OUT` (for `build -S`), `GUIX_STUB_DRY_RUN_STDERR`,
+`gc -R` printing `$GUIX_STUB_GC_REFS` lines; defaults unchanged.
+`tests/helpers/common.bash` gains `require_vm`.
+
+## Cases
+S0': T72 `7.3.6`→`7.3.6-p14s-gen1-amd`; T73 `7.4`→`7.4.0-…`; T74 bad input → exit 1
+no output; T132 `require_vm` skips / fails with `VM_TESTS_REQUIRED=1`.
+
+S8 (config, 7.1): T75 real required-options.txt has VIRTIO_PCI, VIRTIO_BLK,
+VIRTIO_NET, VIRTIO_CONSOLE, NET_9P, NET_9P_VIRTIO, 9P_FS, DRM_CIRRUS_QEMU each `=m`;
+T76 keep list has virtio_pci, virtio_blk, virtio_net, virtio_console, 9pnet,
+9pnet_virtio, 9p, cirrus_qemu (and every module of interface L); T77 (slow) real
+defconfig expanded → those exactly `m`, checker exit 0; T78 (slow) real
+regenerate with a modprobed list lacking them → still `m`; T79 (integration)
+the package's initrd module list (interface L) contains the laptop and VM sets,
+and (slow) every listed module is `m`/`y` in the expanded real config;
+T137 (integration) `guix system build -d` of an OS without `initrd-modules`
+using this kernel evaluates.
+
+S5 (level A): T80 healthy guest → 9 PASS in order, HIBERNATE, PASS hibernate-resume,
+DONE; T81 modprobe dm_crypt fails → FAIL luks naming dm_crypt, rest still run;
+T82 each check can fail (release mismatch shows both; LSM list with selinux;
+`/sys/kernel/btf/vmlinux` present; nft/overlay/unshare/veth failure; no
+`/dev/kvm`; ntfs3 mount fails; UAS bound to usb-storage; usb-net bound to
+rndis_host); T83 `-p14s-gen1-amd-x` fails, missing `vmtest.release` fails; T84 hung
+tool killed after check timeout, next checks run; T85 multi-line tool errors →
+every line matches the protocol; T86 boot-1 `disk` write fails → FAIL, DONE;
+T87 boot 2 nothing resumed → maj:min written, FAIL "no hibernation image was
+resumed", DONE, no other checks; T88 s2idle: `mem_sleep` set to s2idle, RTC
+wakealarm armed before writing `freeze`; state write failure → FAIL; T89
+`shellcheck -s sh` clean, runs under busybox when `BUSYBOX` set; T90 stub-qemu
+argv per I, `VM_A_QEMU` honoured, no `virtio`; T91 runner healthy two-boot flow
+→ 10 PASS, exit 0; T92 one FAIL → exit 1 with detail; T93 DONE without usb-net →
+`FAIL usb-net: no result`; T94 kernel noise and CRLF tolerated; T95 duplicate or
+unknown result → FAIL; T96 silent hang with `VM_A_TIMEOUT=2` → timeout message
+naming boot 1, serial tail, QEMU dead, non-zero, within timeout + grace; T97
+partial then hang; T98 early exit → fails fast with status and tail; T99 boot 2
+hangs → timeout names boot 2; T100 `VM_A_KVM_DEVICE=/nonexistent` → exit 2, QEMU
+never started; T101 CLI > env > guix build precedence, missing bzImage exit 2,
+`VM_A_INITRAMFS` skips generator; T102 workdir removed on success, kept and
+printed on failure; T104 `cpio -t` shows executable init, guest script,
+`lib/modules/<ver>/modules.dep`, `dm-crypt.ko*`, profile tools, every gc -R path;
+T105 `--exclude-module dm_crypt`; T106 profile without cryptsetup → fail, no file;
+T107 kernel-out without lib/modules → fail; T108 (vm) real kernel → 10 PASS;
+T109 (vm) initramfs without dm_crypt → FAIL luks only; T110 (vm)
+`rdinit=/nonexistent` → fails fast with "Kernel panic" in tail.
+
+S6 (level B): T111 (integration) `guix build -L channel -d -f scripts/vm/level-b.scm`
+→ one .drv, nothing built; T112 (integration) repl on level-b-os.scm: kernel
+name, docker service, image is a store item; T113 (vm) real level B passes.
+
+S7 (pipeline + signature storage): T114 all stub stages pass in order, exit 0;
+T115 failing unit / post-build / vm-b → later stages not run, `verify: FAILED at
+stage X`, exit 1; T116 `--from build`, `--to slow`, `--from post-build --to
+system-build`, `--from X --to X`; T117 usage errors exit 2 listing names; T118
+TSV name/header/rows, fail row, unrun stages absent, durations ≥1 for a 1 s stub;
+T119 default results dir under repo copy; T120 build stage's last line reaches
+later stages as `VERIFY_KERNEL_OUT`; T121 `--from post-build` with "would be
+built" → exit 1, no real build; T122 dry-run clean resolves path, preset
+`VERIFY_KERNEL_OUT` → no guix call; T123 stage output visible; T124 post-build
+healthy fixture (test-key-signed tar in xz via stub `-S`, stored signature,
+modules dir) → exit 0; T125 tampered tar or ambient-only key → FAIL naming the
+signature; T126 missing/`7.3.6`/`7.3.6-gnu` modules dir → FAIL naming expected path;
+T127 version `7.4` expects `7.4.0-p14s-gen1-amd`; T128 both checks reported; T129
+post-build makes no curl call; T130 stage argv wiring; T131 slow stage without
+`KERNEL_SOURCE_TARBALL` calls `guix build -S -L <repo>/channel linux-thinkpad-p14s-gen1-amd`
+and exports its output; T135 update-linux stores `keys/signatures/linux-<new>.tar.sign`
+equal to the verified signature on success (patch release and series jump);
+T136 every failing update case leaves `keys/signatures/` unchanged.
+
+SJ2: T133 run-level-a.sh on the real linux.scm with stub QEMU → argv has
+`vmtest.release=<real version>-p14s-gen1-amd`; T134 lint: shellcheck on verify.sh,
+`scripts/stages/*`, `scripts/vm/*.sh`, `scripts/lib/*` (guest files as sh), ASCII
+only, no bare grep.
+
+## Out of scope (part 2)
+Hardware-only checks (D7); QEMU device fidelity (first real T108 shows it);
+a negative real level B run; marionette logic outside a VM; the `/init` wrapper
+except via T108–T110; initramfs determinism; verify.sh signals and concurrency;
+performance numbers; the 7.5 end-to-end run (a task, not a test); whether the
+guix-daemon sandbox sees `/dev/kvm` for level B (check at first T113 run).
+
+## Slices (part 2)
+Order: S0' → (S5, S6, S7, S8 in parallel) → SJ2. S8 and the S7 signature-storage
+part edit merged S1/S2/S3 files; each slice still owns only its listed files.
+
+| Slice | Cases | Owns |
+|---|---|---|
+| S0' | T72–T74, T132 | `manifest.scm` (+cpio), `tests/stubs/guix`, `tests/helpers/common.bash`, `scripts/lib/kernel-release.sh`, `tests/unit/{kernel-release,helpers-vm}.bats` |
+| S5 | T80–T110 | `scripts/vm/{run-level-a.sh,make-initramfs.sh,guest-checks.sh,init.in,guest-manifest.scm}`, `tests/stubs/vm/**`, `tests/stubs/guest/**`, `tests/fixtures/vm-a/**`, `tests/unit/{vm-a-guest,vm-a-runner,vm-a-initramfs}.bats`, `tests/vm/level-a.bats` |
+| S6 | T111–T113 | `scripts/vm/{level-b.scm,level-b-os.scm}`, `tests/integration/vm-b-eval.bats`, `tests/vm/level-b.bats` |
+| S7 | T114–T131, T135–T136 | `scripts/verify.sh`, `scripts/stages/*`, `tests/unit/{verify,verify-stages,update-linux-signature}.bats`, `tests/fixtures/verify/**`, `scripts/update-linux.sh` (signature storage only), `keys/signatures/` |
+| S8 | T75–T79, T137 | `channel/.../aux-files/required-options.txt`, `.../p14s-gen1-amd.defconfig`, `channel/.../linux.scm` (initrd list only), `keep-modules.list`, `tests/unit/vm-drivers-config.bats`, `tests/integration/{vm-drivers-source,initrd-modules}.bats`, `tests/fixtures/vm-drivers/**` |
+| SJ2 | T133, T134 | `tests/unit/{vm-a-real-repo,lint-vm}.bats` |
+
+Run at most one `vm` or slow suite at a time (shared lock).

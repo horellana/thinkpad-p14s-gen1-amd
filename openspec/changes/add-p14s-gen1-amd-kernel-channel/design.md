@@ -157,6 +157,22 @@ vm-a → vm-b. It stops at the first failing stage and exits non-zero naming it.
 The build stage is the only one that compiles the kernel; later stages reuse its
 store output.
 
+**D13. VM-verification decisions (user, 2026-11-24).**
+- Initrd modules: the package declares its own initrd module list (laptop boot:
+  nvme, dm-crypt, xHCI, usbhid/hid-generic; VM: virtio_*, 9p, cirrus-qemu)
+  instead of inheriting linux-libre's ~25-module default, so a default Guix
+  `operating-system` and Guix test VMs build with the trimmed kernel.
+  `DRM_CIRRUS_QEMU=m` joins the VM modules. Rejected: keeping linux-libre's whole
+  list (foreign drivers); requiring explicit `initrd-modules` in every config
+  (easy to forget).
+- `scripts/update-linux.sh` stores the verified `linux-<ver>.tar.sign` under
+  `keys/signatures/`, so the post-build signature check is offline and auditable.
+- The `slow` stage gets the kernel source from `guix build -S` when
+  `KERNEL_SOURCE_TARBALL` is unset (hash-checked; downloads only if absent).
+- Level A wakes from s2idle with an RTC wakealarm inside the guest
+  (`rtcwake -m freeze`), which exercises s2idle itself; the QEMU monitor's
+  `system_wakeup` likely only wakes S3.
+
 ## Risks / Trade-offs
 
 - [An occasionally used module is missing] → D4 keep list, D5 phase, and the
