@@ -1,0 +1,78 @@
+;;; Linux kernel for the ThinkPad P14s Gen 1 (AMD): vanilla kernel.org source,
+;;; a trimmed configuration, built with Guix's linux-libre build recipe.
+;;;
+;;; This file is only updated by scripts/update-linux.sh.  Never edit
+;;; %linux-version or %linux-hash by hand: the script checks the upstream
+;;; signature before it writes the hash.
+;;;
+;;; The configuration lives in aux-files/p14s-gen1-amd.defconfig; regenerate it
+;;; with scripts/regenerate-defconfig.sh.  After 'configure', the build checks
+;;; the expanded .config against aux-files/required-options.txt and fails if an
+;;; option is missing.
+
+(define-module (thinkpad-p14s-gen1-amd packages linux)
+  #:use-module (gnu packages linux)
+  #:use-module (guix download)
+  #:use-module (guix gexp)
+  #:use-module (guix packages)
+  #:use-module (guix utils)
+  #:use-module (guix base32)
+  #:export (linux-thinkpad-p14s-gen1-amd))
+
+(define %linux-version "7.3.6")
+
+(define %linux-hash "08spsh8mx1xvc080y2ihs3gqkx91yh551kfnjbxay3valxsx90w1")
+
+(define %linux-source
+  (origin
+    (method url-fetch)
+    (uri (string-append "https://cdn.kernel.org/pub/linux/kernel/v"
+                        (version-major %linux-version) ".x/linux-"
+                        %linux-version ".tar.xz"))
+    (sha256 (base32 %linux-hash))))
+
+(define %check-required-options
+  (local-file "aux-files/check-required-options.sh"))
+
+(define %required-options
+  (local-file "aux-files/required-options.txt"))
+
+(define linux-thinkpad-p14s-gen1-amd
+  (let ((base (customize-linux
+               #:name "linux-thinkpad-p14s-gen1-amd"
+               #:linux linux-libre
+               #:source %linux-source
+               #:defconfig (local-file "aux-files/p14s-gen1-amd.defconfig")
+               #:extra-version "p14s-gen1-amd")))
+    (package
+      (inherit base)
+      (version %linux-version)
+      (arguments
+       (substitute-keyword-arguments (package-arguments base)
+         ((#:phases phases)
+          #~(modify-phases #$phases
+              ;; Guix's own check of the expanded .config against the
+              ;; defconfig fires inside 'configure and names only side
+              ;; effects of a missing option.  When it fails, also report
+              ;; which required options are missing, then keep failing.
+              ;; Make runs silent here so a failing configuration shows no
+              ;; compiler lines (only the kconfig tools get built).
+              (replace 'configure
+                (lambda* (#:rest arguments)
+                  (let ((makeflags (getenv "MAKEFLAGS")))
+                    (setenv "MAKEFLAGS" "s")
+                    (catch #t
+                      (lambda ()
+                        (apply (assoc-ref #$phases 'configure) arguments)
+                        (if makeflags
+                            (setenv "MAKEFLAGS" makeflags)
+                            (unsetenv "MAKEFLAGS")))
+                      (lambda (key . args)
+                        (when (file-exists? ".config")
+                          (system* "bash" #$%check-required-options
+                                   #$%required-options ".config"))
+                        (apply throw key args))))))
+              (add-after 'configure 'check-required-options
+                (lambda _
+                  (invoke "bash" #$%check-required-options
+                          #$%required-options ".config"))))))))))
