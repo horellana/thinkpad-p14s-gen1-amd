@@ -149,7 +149,7 @@ if ((build)); then
   start=$SECONDS
   if out=$(guix build -L "$repo/channel" linux-thinkpad-p14s-gen1-amd); then
     echo "$out"
-    echo "build ok — elapsed time: $((SECONDS - start))s"
+    echo "build ok: elapsed time: $((SECONDS - start))s"
   else
     echo "build failed after $((SECONDS - start))s; updated files kept" >&2
     exit 1
