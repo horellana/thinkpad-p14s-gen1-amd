@@ -1,0 +1,7 @@
+# Kernel-log lines tolerated by scripts/smoke-check.sh's firmware check.
+# One extended regular expression per line, matched against whole log lines.
+# Blank lines and lines starting with '#' are ignored. Keep entries narrow.
+
+# iwlwifi probes newer firmware API versions than the ones shipped, fails with
+# -2 (ENOENT) and falls back to an older .ucode file that loads.
+iwlwifi .*Direct firmware load for iwlwifi-[A-Za-z0-9-]+\.ucode failed with error -2$
