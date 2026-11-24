@@ -1,0 +1,6 @@
+;; Keys authorized to sign commits on this channel.  See "Specifying
+;; Channel Authorizations" in the Guix manual.
+(authorizations
+ (version 0)
+ (("8D21 3830 A8C5 37BD 9C68  3D31 DDD6 A68B 1976 7006"
+   (name "hector"))))
