@@ -24,7 +24,8 @@ setup() {
   export SMOKE_STUB_UNAME_R="7.3.6-p14s-gen1-amd"
   export SMOKE_STUB_DMESG_FILE="$FX/dmesg-clean.log"
   export SMOKE_STUB_LSMOD_FILE="$FX/lsmod.txt"
-  unset SMOKE_STUB_SUDO_DENIED SMOKE_STUB_DOCKER_EXIT
+  unset SMOKE_STUB_SUDO_DENIED SMOKE_STUB_DOCKER_EXIT SMOKE_STUB_SUDO_HANG SMOKE_STUB_DOCKER_HANG
+  export SMOKE_TIMEOUT=2
 }
 
 teardown() {
@@ -65,11 +66,11 @@ without_module() {
   [[ ${lines[4]} == "PASS docker" ]]
 }
 
-@test "kernel log is read only through 'sudo dmesg'" {
+@test "kernel log is read only through non-interactive 'sudo -n dmesg'" {
   run_smoke
   [[ $status -eq 0 ]]
   command grep -q '^sudo' "$STUB_LOG"
-  run command grep -v -x -e 'sudo dmesg' <(command grep '^sudo' "$STUB_LOG")
+  run command grep -v -x -e 'sudo -n dmesg' <(command grep '^sudo' "$STUB_LOG")
   [[ $status -eq 1 ]]
 }
 
@@ -226,7 +227,20 @@ without_module() {
   run_smoke
   [[ $status -eq 0 ]]
   [[ ${lines[4]} == "PASS docker" ]]
-  command grep -Eq '^docker run --rm --network none smoke-test:local( .*)?$' "$STUB_LOG"
+  local line words=() i image_at=-1 rm_at=-1 net_at=-1 pull_at=-1 run_at=-1
+  line=$(command grep '^docker run ' "$STUB_LOG")
+  read -r -a words <<<"$line"
+  for i in "${!words[@]}"; do
+    case "${words[i]}" in
+      run) run_at=$i ;;
+      --rm) rm_at=$i ;;
+      --pull=never) pull_at=$i ;;
+      --network) [[ ${words[i + 1]:-} == none ]] && net_at=$i ;;
+      smoke-test:local) image_at=$i ;;
+    esac
+  done
+  ((run_at > 0 && rm_at > run_at && net_at > run_at && pull_at > run_at)) || { echo "options missing: $line"; return 1; }
+  ((image_at > rm_at && image_at > net_at + 1 && image_at > pull_at)) || { echo "image not after options: $line"; return 1; }
   run command grep -c 'pull' "$STUB_LOG"
   [[ $output == 0 ]]
 }
@@ -280,4 +294,81 @@ without_module() {
   [[ ${lines[2]} == "FAIL modules: "*"uvcvideo"* ]]
   [[ ${lines[3]} == "FAIL cpufreq: "* ]]
   [[ ${lines[4]} == "FAIL docker: "* ]]
+}
+
+# --- reviewer findings: non-interactive sudo ---------------------------
+
+@test "a sudo password prompt is refused and reported as the firmware failure reason" {
+  export SMOKE_STUB_SUDO_DENIED=1
+  run_smoke
+  [[ $status -ne 0 ]]
+  expect_report_shape
+  [[ ${lines[1]} == "FAIL firmware: "*"password is required"* ]]
+  [[ ${lines[0]} == "PASS kernel-release" ]]
+  [[ ${lines[2]} == "PASS modules" ]]
+  [[ ${lines[3]} == "PASS cpufreq" ]]
+  [[ ${lines[4]} == "PASS docker" ]]
+}
+
+# --- reviewer findings: timeouts ---------------------------------------
+
+@test "a hanging 'sudo -n dmesg' is killed after SMOKE_TIMEOUT and fails the firmware check" {
+  export SMOKE_STUB_SUDO_HANG=1
+  local start=$SECONDS
+  run_smoke
+  local elapsed=$((SECONDS - start))
+  [[ $status -ne 0 ]]
+  expect_report_shape
+  [[ ${lines[1]} == "FAIL firmware: "*"timed out"* ]]
+  [[ ${lines[4]} == "PASS docker" ]]
+  ((elapsed < 2 + 8)) || { echo "took ${elapsed}s"; return 1; }
+}
+
+@test "a hanging 'docker run' is killed after SMOKE_TIMEOUT and fails the docker check" {
+  export SMOKE_STUB_DOCKER_HANG=1
+  local start=$SECONDS
+  run_smoke
+  local elapsed=$((SECONDS - start))
+  [[ $status -ne 0 ]]
+  expect_report_shape
+  [[ ${lines[4]} == "FAIL docker: "*"timed out"* ]]
+  [[ ${lines[1]} == "PASS firmware" ]]
+  ((elapsed < 2 + 8)) || { echo "took ${elapsed}s"; return 1; }
+}
+
+# --- reviewer findings: detector precision -----------------------------
+
+@test "'firmware: failed to load <file>' fails the firmware check and names the file" {
+  printf '%s\n' '[    3.1] amdgpu 0000:05:00.0: firmware: failed to load amdgpu/renoir_ta.bin (-2)' \
+    >"$FX/dmesg-failed-to-load.log"
+  export SMOKE_STUB_DMESG_FILE="$FX/dmesg-failed-to-load.log"
+  run_smoke
+  [[ $status -ne 0 ]]
+  [[ ${lines[1]} == "FAIL firmware: "*"amdgpu/renoir_ta.bin"* ]]
+}
+
+@test "a firmware-bug message that merely says failed is not a firmware load failure" {
+  printf '%s\n' \
+    '[    0.812] ACPI BIOS Error (bug): [Firmware Bug]: BIOS _OSI method call failed' \
+    '[    0.900] [Firmware Bug]: TSC ADJUST: CPU1: failed to sync' \
+    >"$FX/dmesg-fwbug.log"
+  export SMOKE_STUB_DMESG_FILE="$FX/dmesg-fwbug.log"
+  run_smoke
+  [[ $status -eq 0 ]]
+  [[ ${lines[1]} == "PASS firmware" ]]
+}
+
+@test "regulatory.db load failure fails the firmware check unless the allowlist tolerates it" {
+  printf '%s\n' '[    4.0] platform regulatory.0: Direct firmware load for regulatory.db failed with error -2' \
+    >"$FX/dmesg-regdb.log"
+  export SMOKE_STUB_DMESG_FILE="$FX/dmesg-regdb.log"
+  run_smoke
+  [[ $status -ne 0 ]]
+  [[ ${lines[1]} == "FAIL firmware: "*"regulatory.db"* ]]
+
+  printf 'regulatory\\.0: Direct firmware load for regulatory\\.db failed\n' >"$FX/regdb-allowlist.txt"
+  export SMOKE_FIRMWARE_ALLOWLIST="$FX/regdb-allowlist.txt"
+  run_smoke
+  [[ $status -eq 0 ]]
+  [[ ${lines[1]} == "PASS firmware" ]]
 }

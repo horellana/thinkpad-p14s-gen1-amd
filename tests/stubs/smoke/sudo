@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stub for sudo used by smoke-check tests. Logs argv to $STUB_LOG.
-# Only "sudo dmesg" is supported; anything else exits 64.
+# Only "sudo -n dmesg" is supported; anything else exits 64.
+#   SMOKE_STUB_SUDO_HANG=1: never answers (execs sleep 60), for timeout tests
 #   SMOKE_STUB_SUDO_DENIED=1: permission denied, exit 1, nothing on stdout
 #   otherwise: prints the contents of $SMOKE_STUB_DMESG_FILE
 set -euo pipefail
@@ -9,9 +10,12 @@ set -euo pipefail
 
 stub_log sudo "$@"
 
-if (($# != 1)) || [[ $1 != dmesg ]]; then
-  echo "sudo stub: only 'sudo dmesg' is supported" >&2
+if (($# != 2)) || [[ $1 != -n || $2 != dmesg ]]; then
+  echo "sudo stub: only 'sudo -n dmesg' is supported" >&2
   exit 64
+fi
+if [[ ${SMOKE_STUB_SUDO_HANG:-0} == 1 ]]; then
+  exec sleep 60
 fi
 if [[ ${SMOKE_STUB_SUDO_DENIED:-0} == 1 ]]; then
   echo "sudo: a password is required" >&2
