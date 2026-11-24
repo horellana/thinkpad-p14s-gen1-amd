@@ -55,7 +55,7 @@ assert_failed_unchanged() {
   [[ "$status" -eq 0 ]]
   [[ "$(ul_scm_version)" == 7.3.7 ]]
   [[ "$(ul_scm_hash)" == "$(ul_expected_hash 7.3.7)" ]]
-  [[ "$(ul_changed_files)" == "$UL_PKG_DIR/linux.scm" ]]
+  [[ "$(ul_changed_files)" == "$UL_PKG_DIR/linux.scm"$'\n'"keys/signatures/linux-7.3.7.tar.sign" ]]
   # exactly two lines of the .scm differ (version and hash)
   [[ "$(diff "$UL_WORK/repo.before/$UL_PKG_DIR/linux.scm" "$UL_SCM" | command grep -c '^[<>]')" -eq 4 ]]
   # same series: no configuration step, no symbol listing
@@ -85,7 +85,7 @@ assert_failed_unchanged() {
   command grep -qx 'CONFIG_NEW_SYMBOL_FOO=y' "$UL_DEFCONFIG"
   command grep -qx 'CONFIG_FIXTURE_EXISTING_A=y' "$UL_DEFCONFIG"
   command grep -qx 'CONFIG_LSM="landlock,yama"' "$UL_DEFCONFIG"
-  [[ "$(ul_changed_files)" == "$UL_PKG_DIR/aux-files/p14s-gen1-amd.defconfig"$'\n'"$UL_PKG_DIR/linux.scm" ]]
+  [[ "$(ul_changed_files)" == "$UL_PKG_DIR/aux-files/p14s-gen1-amd.defconfig"$'\n'"$UL_PKG_DIR/linux.scm"$'\n'"keys/signatures/linux-7.4.tar.sign" ]]
   # new symbol with its assigned value on stdout, not on stderr
   command grep -q 'CONFIG_NEW_SYMBOL_FOO=y' <<<"$output"
   ! command grep -q 'CONFIG_NEW_SYMBOL_FOO' <<<"$stderr"
