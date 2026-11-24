@@ -27,6 +27,13 @@ configured only for this model and distributed as a signed Guix channel of our o
   runs `olddefconfig` and builds by default (`--no-build` to skip).
 - Post-boot smoke checks on the real hardware and a measurement protocol with
   nonguix's kernel as the baseline.
+- Automated VM verification on QEMU/KVM at two levels: (A) the kernel booted with
+  a minimal test initramfs on emulated NVMe and xHCI, no virtio; (B) a Guix
+  System test (`gnu tests`, marionette) booting a full system with this kernel.
+  Level B needs the virtio and 9p drivers built as modules.
+- `scripts/verify.sh`: one entry point running every automated stage in order
+  (unit, integration, slow, timed build, post-build checks, system build, VM A,
+  VM B) and recording timings.
 - Documentation for declaring the channel in guix-home and using it from
   `/etc/config.scm`, plus a project `CLAUDE.md` with the repository conventions.
 - Everything in the repository (code, docs, commit messages) is written in English.
@@ -43,6 +50,7 @@ substitutes, `-march`/CPU tuning, enabling hibernation in the system
 - `kernel-config`: the model-specific trimmed defconfig, its generation with `localmodconfig` and its maintenance across versions.
 - `kernel-update`: automatic update to kernel.org's latest stable release with signature verification.
 - `kernel-verification`: smoke checks on the real hardware and measurement protocol against the baseline.
+- `vm-verification`: automated boot tests of the kernel and of a Guix System using it under QEMU/KVM, and the staged verification pipeline.
 
 ### Modified Capabilities
 <!-- None: the project has no existing specs. -->

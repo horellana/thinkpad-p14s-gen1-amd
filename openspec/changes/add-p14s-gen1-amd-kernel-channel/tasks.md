@@ -42,6 +42,15 @@
 - [ ] 6.5 Complete `docs/manual-checks.md` on the machine and exercise the rollback once (previous GRUB generation and `guix system roll-back`); verify the system returns to nonguix's kernel
 - [ ] 6.6 Measure the custom kernel with the 1.1 protocol and verify `docs/results/comparison.md` contains both kernels with method and runs
 
+## 7. Automated VM verification and pipeline
+
+- [ ] 7.1 Add the virtio/9p modules (=m) to the defconfig, `keep-modules.list` and `required-options.txt`; verify the `kernel-config` "VM drivers present as modules" scenario with the checker on the expanded `.config`
+- [ ] 7.2 Implement the level A VM test (initramfs generator, QEMU runner, in-guest checks) with tests for the harness logic (result parsing, timeout, missing-driver FAIL) that run without a built kernel; verify the harness tests fail first and pass afterwards
+- [ ] 7.3 Implement the level B Guix system test (marionette) with the offline Docker image; verify it evaluates (`guix build -d`) without a built kernel
+- [ ] 7.4 Implement `scripts/verify.sh` (D12) with tests for stage order, stop on failure, `--from/--to` and timing records using stubbed stages; verify they fail first and pass afterwards
+- [ ] 7.5 Run `scripts/verify.sh` end to end on this machine (includes the timed kernel build); verify every stage passes and the build time is recorded in `docs/results/`
+- [ ] 7.6 Update `CLAUDE.md`, `README.md` and `docs/manual-checks.md` so manual checks only list what the VMs cannot cover; verify each documented command runs
+
 ## Workflow follow-up
 
 - Later changes: own firmware and microcode; enable hibernation in the system (`resume=`, `resume_offset`); substitutes.

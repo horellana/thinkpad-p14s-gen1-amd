@@ -38,6 +38,13 @@ The defconfig MUST NOT enable Intel or NVIDIA GPU drivers (`DRM_I915`, `DRM_XE`,
 - **WHEN** the built kernel's `.config` is inspected
 - **THEN** `DRM_I915`, `DRM_XE`, `DRM_NOUVEAU`, `IPMI_HANDLER` and `X86_AMD_PSTATE` are not enabled and `X86_ACPI_CPUFREQ=y`
 
+### Requirement: VM test drivers as modules
+The defconfig SHALL build the virtio PCI, block, network and console drivers and 9P over virtio as modules (=m), so the Guix System VM test can boot this kernel, without building them into the kernel image.
+
+#### Scenario: VM drivers present as modules
+- **WHEN** the built kernel's `.config` is inspected
+- **THEN** `VIRTIO_PCI`, `VIRTIO_BLK`, `VIRTIO_NET`, `VIRTIO_CONSOLE`, `NET_9P`, `NET_9P_VIRTIO` and `9P_FS` are `m`
+
 ### Requirement: Adapting to new versions
 When the kernel version changes, the configuration SHALL be adapted with `olddefconfig` over the existing defconfig, and new options introduced by a series jump MUST be listed for review.
 
