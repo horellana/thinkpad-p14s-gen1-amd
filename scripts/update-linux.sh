@@ -2,7 +2,8 @@
 # Updates linux-thinkpad-p14s-gen1-amd to kernel.org's latest stable release:
 # reads latest_stable from releases.json, downloads the tarball and its
 # signature, verifies the signature against a pinned keyring, then rewrites
-# %linux-version and %linux-hash in linux.scm.  On a series jump (major.minor
+# %linux-version and %linux-hash in linux.scm
+# and keeps the verified signature as keys/signatures/linux-<version>.tar.sign.  On a series jump (major.minor
 # changes) it also regenerates the defconfig with olddefconfig/savedefconfig
 # and prints the new symbols.  Ends with `guix build` unless --no-build; the
 # commit and any reconfigure are left to the user.
@@ -128,7 +129,12 @@ fi
 
 # Everything checked: stage both files next to their targets, then move them.
 scm_new=$(mktemp "$pkg_dir/.linux.scm.XXXXXX")
-trap 'rm -f "$scm_new" "${def_new:-}"; cleanup' EXIT
+sig_dir="$repo/keys/signatures"
+mkdir -p "$sig_dir"
+sig_new=$(mktemp "$sig_dir/.linux-$latest.tar.sign.XXXXXX")
+trap 'rm -f "$scm_new" "${def_new:-}" "$sig_new"; cleanup' EXIT
+cp "$tmp/linux-$latest.tar.sign" "$sig_new"
+chmod 644 "$sig_new"
 sed -e "s/^(define %linux-version \"[^\"]*\")\$/(define %linux-version \"$latest\")/" \
     -e "s/^(define %linux-hash \"[^\"]*\")\$/(define %linux-hash \"$hash\")/" \
     "$scm" >"$scm_new"
@@ -142,6 +148,7 @@ if [[ -n "$new_defconfig" ]]; then
   mv "$def_new" "$defconfig"
   def_new=
 fi
+mv "$sig_new" "$sig_dir/linux-$latest.tar.sign"
 mv "$scm_new" "$scm"
 echo "updated to $latest ($hash)"
 
