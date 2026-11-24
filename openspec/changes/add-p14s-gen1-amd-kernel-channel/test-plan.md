@@ -362,7 +362,7 @@ printed on failure; T104 `cpio -t` shows executable init, guest script,
 `lib/modules/<ver>/modules.dep`, `dm-crypt.ko*`, profile tools, every gc -R path;
 T105 `--exclude-module dm_crypt`; T106 profile without cryptsetup → fail, no file;
 T107 kernel-out without lib/modules → fail; T108 (vm) real kernel → 10 PASS;
-T109 (vm) initramfs without dm_crypt → FAIL luks only; T110 (vm)
+T109 (vm) initramfs without dm_crypt → FAIL luks naming dm_crypt and the eight checks that do not need dm_crypt PASS (hibernate-resume uses an encrypted swap, so it is not asserted); T110 (vm)
 `rdinit=/nonexistent` → fails fast with "Kernel panic" in tail.
 
 S6 (level B): T111 (integration) `guix build -L channel -d -f scripts/vm/level-b.scm`
