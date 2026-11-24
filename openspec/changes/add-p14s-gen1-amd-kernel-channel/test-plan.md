@@ -12,7 +12,7 @@ Everything (tests, messages, docs) is in English.
 - Unit: `guix shell --pure -m manifest.scm -- bats -r tests/unit` (no daemon, no network).
 - Integration: `guix shell -m manifest.scm -- bats -r tests/integration --filter-tags '!slow'`
   (needs system `guix` + daemon, no network).
-- Slow: `KERNEL_SOURCE_TARBALL=<path> guix shell -m manifest.scm -- bats -r tests/integration --filter-tags slow`
+- Slow: `KERNEL_SOURCE_TARBALL=<path> guix shell -m manifest.scm -m manifest-kernel.scm -- bats -r tests/integration --filter-tags slow`
   (real kernel source; only `make *defconfig`/`localmodconfig`, never a compile; skip with a
   clear message when the variable is unset; never download).
 - Every test: `LC_ALL=C`; private temp `HOME`, `GNUPGHOME`, `XDG_CACHE_HOME`, `TMPDIR`.

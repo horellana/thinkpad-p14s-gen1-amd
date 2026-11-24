@@ -14,7 +14,7 @@ The repository SHALL be a valid Guix channel named `thinkpad-p14s-gen1-amd` that
 - **THEN** a system configuration with `(use-modules (thinkpad-p14s-gen1-amd packages linux))` and `(kernel linux-thinkpad-p14s-gen1-amd)` evaluates without error in `guix system build`
 
 #### Scenario: Local use without publishing
-- **WHEN** the local checkout is passed with `-L <repo-path>` to `guix build` or `guix system build`
+- **WHEN** the absolute path of the checkout's `channel/` directory is passed with `-L` to `guix build` or `guix system build`
 - **THEN** the package resolves from the checkout without `guix pull`
 
 ### Requirement: No nonguix dependency
