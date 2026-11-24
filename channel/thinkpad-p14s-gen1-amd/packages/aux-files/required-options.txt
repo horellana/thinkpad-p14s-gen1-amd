@@ -1,0 +1,62 @@
+# Options the expanded kernel .config must hold, checked by
+# check-required-options.sh after the configure phase.
+# Format: CONFIG_NAME=value (exact match, y is not m); CONFIG_NAME=n means
+# absent or "# CONFIG_NAME is not set".  Update the values when the base
+# configuration changes, never to silence a failing build.
+
+# Boot: LUKS root on ext4 on NVMe, EFI
+CONFIG_BLK_DEV_NVME=y
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_CRYPT=m
+CONFIG_CRYPTO_AES=y
+CONFIG_CRYPTO_XTS=y
+CONFIG_EXT4_FS=y
+CONFIG_VFAT_FS=y
+CONFIG_EFI_STUB=y
+
+# Hibernation (swap resume)
+CONFIG_HIBERNATION=y
+
+# Graphics: AMD only
+CONFIG_DRM_AMDGPU=m
+
+# Network, Wi-Fi, Bluetooth, dock Ethernet
+CONFIG_IWLWIFI=m
+CONFIG_MAC80211=m
+CONFIG_R8169=m
+CONFIG_USB_RTL8152=m
+CONFIG_BT=m
+CONFIG_BT_HCIBTUSB=m
+
+# ThinkPad hardware and camera
+CONFIG_THINKPAD_ACPI=m
+CONFIG_USB_VIDEO_CLASS=m
+
+# CPU frequency: acpi-cpufreq, built in
+CONFIG_X86_ACPI_CPUFREQ=y
+
+# Virtualization (KVM on AMD)
+CONFIG_KVM=m
+CONFIG_KVM_AMD=m
+
+# Containers (Docker)
+CONFIG_NAMESPACES=y
+CONFIG_CGROUPS=y
+CONFIG_MEMCG=y
+CONFIG_OVERLAY_FS=m
+CONFIG_VETH=m
+CONFIG_BRIDGE=m
+CONFIG_BRIDGE_NETFILTER=m
+CONFIG_NF_TABLES=m
+
+# Security modules: only Landlock and Yama are active
+CONFIG_LSM="landlock,yama"
+
+# Excluded: debug info, foreign GPU drivers, IPMI, amd-pstate
+CONFIG_DEBUG_INFO=n
+CONFIG_DEBUG_INFO_BTF=n
+CONFIG_DRM_I915=n
+CONFIG_DRM_XE=n
+CONFIG_DRM_NOUVEAU=n
+CONFIG_IPMI_HANDLER=n
+CONFIG_X86_AMD_PSTATE=n

@@ -1,0 +1,6 @@
+# Sample required-options list used by the checker unit tests.
+CONFIG_EXT4_FS=y
+CONFIG_DRM_AMDGPU=m
+
+CONFIG_LSM="landlock,yama"
+CONFIG_DRM_I915=n
