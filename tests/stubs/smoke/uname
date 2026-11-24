@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Stub for uname used by smoke-check tests. Logs argv to $STUB_LOG.
+#   uname -r: prints $SMOKE_STUB_UNAME_R (default 7.3.6-p14s-gen1-amd)
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.bash"
+
+stub_log uname "$@"
+
+if [[ ${1:-} == -r ]]; then
+  printf '%s\n' "${SMOKE_STUB_UNAME_R-7.3.6-p14s-gen1-amd}"
+  exit 0
+fi
+echo "uname stub: only 'uname -r' is supported" >&2
+exit 64

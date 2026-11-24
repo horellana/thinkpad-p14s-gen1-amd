@@ -1,0 +1,4 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+[    4.401000] iwlwifi 0000:03:00.0: Direct firmware load for iwlwifi-cc-a0-78.ucode failed with error -2
+[    4.401500] iwlwifi 0000:03:00.0: Direct firmware load for iwlwifi-cc-a0-77.ucode failed with error -2
+[    4.402310] iwlwifi 0000:03:00.0: loaded firmware version 72.1.2 cc-a0-72.ucode op_mode iwlmvm

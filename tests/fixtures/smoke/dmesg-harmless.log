@@ -1,0 +1,6 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+[    3.901122] amdgpu 0000:05:00.0: firmware: direct-loading firmware amdgpu/renoir_pfp.bin
+[    3.905001] amdgpu 0000:05:00.0: firmware: direct-loading firmware amdgpu/renoir_dmcub.bin
+[    4.402310] iwlwifi 0000:03:00.0: loaded firmware version 77.1.2 cc-a0-77.ucode op_mode iwlmvm
+[    4.500000] Bluetooth: hci0: firmware download completed, no errors
+[    6.000000] microcode: Current revision: 0x0860010b

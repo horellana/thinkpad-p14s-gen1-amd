@@ -1,0 +1,3 @@
+kernel/fs/ext4/ext4.ko
+kernel/drivers/block/nvme.ko
+kernel/drivers/char/random_decoy.ko
