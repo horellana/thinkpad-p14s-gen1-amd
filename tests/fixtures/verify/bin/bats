@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Fixture bats: logs argv and the environment the stages hand over; exits
+# $BATS_STUB_EXIT (default 0).
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+stub_log bats "$@"
+stub_log bats-env "KERNEL_SOURCE_TARBALL=${KERNEL_SOURCE_TARBALL-UNSET}" \
+  "VM_TESTS_REQUIRED=${VM_TESTS_REQUIRED-UNSET}" "VM_KERNEL_OUT=${VM_KERNEL_OUT-UNSET}"
+exit "${BATS_STUB_EXIT:-0}"

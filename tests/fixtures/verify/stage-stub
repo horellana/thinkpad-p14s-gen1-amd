@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Fixture stage executable for tests/unit/verify.bats. Copied once per stage
+# name into $VERIFY_STAGES_DIR; behaviour is chosen by sibling files:
+#   <stage>.fail    exit status to return (after printing, before nothing else)
+#   <stage>.sleep   seconds to sleep first
+#   <stage>.out     (build) stdout lines printed after the greeting; the last
+#                   one is the kernel store path
+#   <stage>.snap    when present, copy the results TSV files seen so far to it
+# Every run appends "<stage> VERIFY_KERNEL_OUT=<value|UNSET>" to $VERIFY_ORDER_LOG.
+set -u
+stage=${0##*/}
+dir=$(cd "$(dirname "$0")" && pwd)
+printf '%s VERIFY_KERNEL_OUT=%s\n' "$stage" "${VERIFY_KERNEL_OUT-UNSET}" >>"${VERIFY_ORDER_LOG:?}"
+if [[ -f "$dir/$stage.snap" && -n "${VERIFY_RESULTS_DIR:-}" ]]; then
+  cat "$VERIFY_RESULTS_DIR"/verify-*.tsv >"$dir/$stage.snap" 2>/dev/null || true
+fi
+[[ -f "$dir/$stage.sleep" ]] && sleep "$(cat "$dir/$stage.sleep")"
+echo "stub-stdout $stage"
+echo "stub-stderr $stage" >&2
+[[ -f "$dir/$stage.out" ]] && cat "$dir/$stage.out"
+if [[ -f "$dir/$stage.fail" ]]; then
+  echo "stub $stage failing on request" >&2
+  exit "$(cat "$dir/$stage.fail")"
+fi
+exit 0

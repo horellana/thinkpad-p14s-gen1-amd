@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Fixture curl: logs argv and fails. Offline stages must never call it.
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+stub_log curl "$@"
+echo "curl fixture: network is off" >&2
+exit 6
