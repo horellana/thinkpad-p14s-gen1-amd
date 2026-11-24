@@ -8,5 +8,5 @@ if [[ -z "${KERNEL_SOURCE_TARBALL:-}" ]]; then
   KERNEL_SOURCE_TARBALL=$(guix build -S -L "$repo/channel" linux-thinkpad-p14s-gen1-amd | tail -n 1)
   export KERNEL_SOURCE_TARBALL
 fi
-exec guix shell --pure --preserve="^KERNEL_SOURCE_TARBALL\$" -m manifest.scm -m manifest-kernel.scm -- \
+exec guix shell -m manifest.scm -m manifest-kernel.scm -- \
   bats -r tests/integration --filter-tags slow

@@ -6,5 +6,5 @@ cd "$repo"
 # Level-b VM tests against the built kernel.
 : "${VERIFY_KERNEL_OUT:?VERIFY_KERNEL_OUT is not set}"
 export VM_TESTS_REQUIRED=1 VM_KERNEL_OUT=$VERIFY_KERNEL_OUT
-exec guix shell --pure --preserve="^VM_" -m manifest.scm -- \
+exec guix shell -m manifest.scm -- \
   bats -r tests/vm --filter-tags vm,level-b

@@ -4,4 +4,4 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$repo"
 
 # Integration tests except the slow ones.
-exec guix shell --pure -m manifest.scm -- bats -r tests/integration --filter-tags "!slow"
+exec guix shell -m manifest.scm -- bats -r tests/integration --filter-tags "!slow"
