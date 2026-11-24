@@ -70,6 +70,9 @@ ul_make_repo() {
   mkdir -p "$UL_REPO/$UL_PKG_DIR/aux-files"
   ul_write_scm "$1"
   cp "$UL_FIXTURE_DIR/p14s-gen1-amd.defconfig" "$UL_DEFCONFIG"
+  # the package's current version is published too (older series symbol set:
+  # only the default symbol that exists in every series)
+  UL_SYMBOLS='CONFIG_DEFAULT_BAR=y' UL_FAIL_OLDDEFCONFIG='' ul_make_release "$1"
   rm -rf "$UL_WORK/repo.before"
   cp -a "$UL_REPO" "$UL_WORK/repo.before"
 }
@@ -89,6 +92,8 @@ ul_write_releases_raw() {
 # ul_make_release VERSION: tiny linux-VERSION/ tree, .tar signed (signature
 # over the uncompressed tar, as kernel.org does), then .tar.xz, both put in the
 # mirror. UL_FAIL_OLDDEFCONFIG=1 makes `make olddefconfig` fail in that tree.
+# UL_SYMBOLS (default: CONFIG_DEFAULT_BAR=y CONFIG_NEW_SYMBOL_FOO=y) is the
+# tree's symbol set, written to its SYMBOLS file for the fake make.
 ul_make_release() {
   local ver=$1 major dir tar
   major=${ver%%.*}
@@ -97,6 +102,8 @@ ul_make_release() {
   mkdir -p "$dir" "$UL_MIRROR/v$major.x"
   printf '# fixture kernel %s\n' "$ver" >"$dir/Makefile"
   printf 'VERSION = %s\n' "$ver" >"$dir/Kconfig"
+  # shellcheck disable=SC2086 # word splitting of the symbol list is intended
+  printf '%s\n' ${UL_SYMBOLS-CONFIG_DEFAULT_BAR=y CONFIG_NEW_SYMBOL_FOO=y} >"$dir/SYMBOLS"
   if [[ "${UL_FAIL_OLDDEFCONFIG:-}" == 1 ]]; then
     : >"$dir/FAIL_OLDDEFCONFIG"
   fi

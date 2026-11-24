@@ -93,6 +93,22 @@ assert_failed_unchanged() {
   ! command grep -q 'FIXTURE_EXISTING' <<<"$output"
 }
 
+@test "T29b a series jump lists only symbols the new series introduced, not defaults present in both" {
+  ul_make_repo 7.3.6
+  ul_make_release 7.4
+  ul_write_releases 7.4
+  # the old tree and the new tree both expand CONFIG_DEFAULT_BAR=y, which the
+  # defconfig does not mention; only the new tree declares CONFIG_NEW_SYMBOL_FOO
+  command grep -qx 'CONFIG_DEFAULT_BAR=y' "$UL_WORK/build-7.3.6/linux-7.3.6/SYMBOLS"
+  command grep -qx 'CONFIG_DEFAULT_BAR=y' "$UL_WORK/build-7.4/linux-7.4/SYMBOLS"
+  ! command grep -q 'DEFAULT_BAR' "$UL_DEFCONFIG"
+
+  ul_run --no-build
+  [[ "$status" -eq 0 ]]
+  command grep -q 'CONFIG_NEW_SYMBOL_FOO=y' <<<"$output"
+  ! command grep -q 'CONFIG_DEFAULT_BAR' <<<"$output"
+}
+
 @test "T30 a major version jump fetches from the v8.x directory" {
   ul_make_repo 7.9.1
   ul_make_release 8.0
