@@ -9,6 +9,7 @@
 #   SMOKE_SYSFS               sysfs root (default /sys)
 #   SMOKE_MODULES_BUILTIN     modules.builtin of the booted system
 #   SMOKE_FIRMWARE_ALLOWLIST  ERE list of tolerated firmware log lines
+#   SMOKE_TIMEOUT             seconds before sudo dmesg / docker run are killed (60)
 set -uo pipefail
 
 expected_suffix=-p14s-gen1-amd
@@ -19,6 +20,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sysfs=${SMOKE_SYSFS:-/sys}
 allowlist=${SMOKE_FIRMWARE_ALLOWLIST:-$script_dir/firmware-allowlist.txt}
 
+timeout_s=${SMOKE_TIMEOUT:-60}
 failed=0
 
 # report CHECK [DETAIL]: print PASS without a detail, FAIL with one.
@@ -42,9 +44,21 @@ check_kernel_release() {
   fi
 }
 
+timed_out_detail() {
+  printf 'timed out after %ss' "$timeout_s"
+}
+
 check_firmware() {
-  local log patterns bad
-  if ! log=$(sudo dmesg 2>/dev/null) || [[ -z $log ]]; then
+  local log rc patterns bad files
+  log=$(timeout "$timeout_s" sudo -n dmesg 2>&1)
+  rc=$?
+  if ((rc == 124)); then
+    report firmware "kernel log read $(timed_out_detail)"
+    return
+  elif ((rc != 0)); then
+    report firmware "cannot read kernel log: ${log//$'\n'/ }"
+    return
+  elif [[ -z $log ]]; then
     report firmware "kernel log unreadable or empty"
     return
   fi
@@ -54,15 +68,20 @@ check_firmware() {
   fi
   # Drop comments and blank lines: an empty pattern would match every line.
   patterns=$(command grep -Ev '^[[:space:]]*(#|$)' "$allowlist")
+  # Only real load failures count; other "firmware ... fail" lines (for
+  # example ACPI [Firmware Bug] messages) are not failures.
   bad=$(printf '%s\n' "$log" |
-    command grep -Ei 'firmware.*fail|fail.*firmware' || true)
+    command grep -E 'Direct firmware load for [^[:space:]]+ failed|firmware: failed to load [^[:space:]]+' || true)
   if [[ -n $patterns && -n $bad ]]; then
     bad=$(printf '%s\n' "$bad" | command grep -Ev -e "$patterns" || true)
   fi
   if [[ -z $bad ]]; then
     report firmware
   else
-    report firmware "firmware load failures: $(printf '%s\n' "$bad" | paste -sd '|' -)"
+    files=$(printf '%s\n' "$bad" |
+      command sed -E 's/.*(Direct firmware load for|firmware: failed to load) ([^[:space:]]+).*/\2/' |
+      paste -sd ' ' -)
+    report firmware "firmware load failures ($files): $(printf '%s\n' "$bad" | paste -sd '|' -)"
   fi
 }
 
@@ -98,11 +117,17 @@ check_cpufreq() {
 }
 
 check_docker() {
-  local out
+  local out rc
   if [[ -z ${SMOKE_DOCKER_IMAGE:-} ]]; then
     report docker "SMOKE_DOCKER_IMAGE is not set"
-  elif out=$(docker run --rm --network none "$SMOKE_DOCKER_IMAGE" true 2>&1); then
+    return
+  fi
+  out=$(timeout "$timeout_s" docker run --rm --network none --pull=never "$SMOKE_DOCKER_IMAGE" true 2>&1)
+  rc=$?
+  if ((rc == 0)); then
     report docker
+  elif ((rc == 124)); then
+    report docker "container from $SMOKE_DOCKER_IMAGE $(timed_out_detail)"
   else
     report docker "container from $SMOKE_DOCKER_IMAGE failed: ${out//$'\n'/ }"
   fi
