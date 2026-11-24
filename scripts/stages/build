@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$repo"
+
+# Build the kernel; the store path is the last stdout line.
+exec guix build -L "$repo/channel" linux-thinkpad-p14s-gen1-amd

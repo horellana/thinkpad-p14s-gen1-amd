@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$repo"
+
+# Unit tests: bats on tests/unit.
+exec guix shell --pure -m manifest.scm -- bats -r tests/unit
