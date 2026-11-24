@@ -51,16 +51,32 @@ teardown() {
   [ -f "$output" ]
 }
 
-@test "a dry run of level-b.scm would only build derivations, never realise the kernel in the evaluation step" {
+# would_be_built: print the store paths of the "would be built" block of a
+# `guix build --dry-run` report (the "would be downloaded" block is ignored).
+would_be_built() {
+  printf '%s\n' "$1" | awk '
+    /would be built/ { on = 1; next }
+    /^[^[:space:]\/]/ || /^$/ { on = 0 }
+    on && /^[[:space:]]*\// { gsub(/[[:space:]]/, ""); print }'
+}
+
+@test "a dry run of level-b.scm would only build derivations and leaves the kernel to the test run" {
   [ -f "$LEVEL_B" ]
   run guix build -L "$CHANNEL" --dry-run -f "$LEVEL_B"
   [ "$status" -eq 0 ]
-  # Every store path listed is a derivation; no output item is named.
-  paths=$(printf '%s\n' "$output" | command grep -E '^[[:space:]]*/' || true)
+  built=$(would_be_built "$output")
+  # Every item to build is a derivation (evaluation realises nothing else).
   while IFS= read -r p; do
     [ -z "$p" ] && continue
-    [[ "${p//[[:space:]]/}" == *.drv ]]
-  done <<<"$paths"
+    [[ "$p" == *.drv ]]
+  done <<<"$built"
+  # While the kernel is not built yet, its derivation is among them.
+  run guix build -L "$CHANNEL" --dry-run linux-thinkpad-p14s-gen1-amd
+  [ "$status" -eq 0 ]
+  if [[ -z "$(would_be_built "$output")" ]]; then
+    skip "kernel output already exists; nothing to assert about its derivation"
+  fi
+  [[ "$built" == *linux-thinkpad-p14s-gen1-amd-*.drv* ]]
 }
 
 @test "level-b-os.scm describes an operating system with the channel kernel" {
