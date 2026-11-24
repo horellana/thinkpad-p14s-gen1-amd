@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stub for git: logs argv to $STUB_LOG and does nothing.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
+stub_log git "$@"
+exit 0

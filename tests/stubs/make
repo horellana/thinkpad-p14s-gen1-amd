@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Stub for make. Logs argv to $STUB_LOG.
+#   LSMOD=FILE argument: FILE is copied to "$(dirname "$STUB_LOG")/make.lsmod"
+#   target savedefconfig: writes "defconfig" in the current directory (or -C DIR)
+#   exit status: $MAKE_STUB_EXIT (default 0); on failure nothing is written
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
+
+stub_log make "$@"
+
+status=${MAKE_STUB_EXIT:-0}
+if ((status != 0)); then
+  echo "make stub: failing with exit $status" >&2
+  exit "$status"
+fi
+
+dir=.
+savedefconfig=0
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  arg=${args[i]}
+  case "$arg" in
+    LSMOD=*)
+      if [[ -n "${STUB_LOG:-}" && -f "${arg#LSMOD=}" ]]; then
+        cp "${arg#LSMOD=}" "$(dirname "$STUB_LOG")/make.lsmod"
+      fi
+      ;;
+    -C) dir=${args[i + 1]:-.} ;;
+    -C*) dir=${arg#-C} ;;
+    savedefconfig) savedefconfig=1 ;;
+  esac
+done
+
+if ((savedefconfig)); then
+  printf '# make stub defconfig\nCONFIG_STUB_DEFCONFIG=y\n' >"$dir/defconfig"
+fi
+exit 0

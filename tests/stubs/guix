@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Stub for guix. Logs argv to $STUB_LOG.
+#   guix hash FILE   prints nix-base32 of the file's sha256
+#                    (GUIX_STUB_REAL_HASH=1: run the real guix found later on PATH)
+#   guix build ...   prints a fake store path, exits $GUIX_STUB_BUILD_EXIT (default 0)
+#   guix shell ... -- CMD...   runs CMD
+#   guix pull|system|anything else   logged, exits 0
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
+
+stub_log guix "$@"
+
+sub=${1:-}
+case "$sub" in
+  hash)
+    if [[ "${GUIX_STUB_REAL_HASH:-}" == 1 ]]; then
+      real=$(stub_real guix) || { echo "guix stub: no real guix on PATH" >&2; exit 127; }
+      exec "$real" "$@"
+    fi
+    shift
+    file=''
+    for arg in "$@"; do
+      case "$arg" in
+        -*) ;;
+        *) file=$arg ;;
+      esac
+    done
+    [[ -n "$file" && -f "$file" ]] || { echo "guix stub: hash: no such file: $file" >&2; exit 1; }
+    stub_nix_base32_sha256 "$file"
+    ;;
+  build)
+    status=${GUIX_STUB_BUILD_EXIT:-0}
+    if ((status == 0)); then
+      echo /gnu/store/00000000000000000000000000000000-linux-stub
+    else
+      echo "guix stub: build failed (exit $status)" >&2
+    fi
+    exit "$status"
+    ;;
+  shell)
+    shift
+    while (($# > 0)) && [[ "$1" != -- ]]; do shift; done
+    if (($# == 0)); then exit 0; fi
+    shift
+    (($# > 0)) || exit 0
+    exec "$@"
+    ;;
+  *)
+    exit 0
+    ;;
+esac
