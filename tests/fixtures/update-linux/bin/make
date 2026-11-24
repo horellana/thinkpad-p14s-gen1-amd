@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Fixture stand-in for the kernel's `make olddefconfig` / `make savedefconfig`
+# (the unit manifest has no make). Logs argv to $STUB_LOG. Works in the current
+# directory or in -C DIR, on $KCONFIG_CONFIG (default .config).
+# Each fake tree declares its symbol set in ./SYMBOLS (one CONFIG_X=value per
+# line, the symbol's default).
+#   olddefconfig   fails when the file FAIL_OLDDEFCONFIG exists in the tree;
+#                  otherwise appends every SYMBOLS line whose symbol is absent
+#                  from the config (neither "CONFIG_X=..." nor "# CONFIG_X is not set")
+#   listnewconfig  prints the SYMBOLS lines whose symbol is absent from the config
+#   savedefconfig  copies the config to ./defconfig
+#   anything else  exit 2
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log make "$@"
+
+dir=.
+config=.config
+targets=()
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  arg=${args[i]}
+  case "$arg" in
+    -C) dir=${args[i + 1]:-.}; i=$((i + 1)) ;;
+    -C*) dir=${arg#-C} ;;
+    KCONFIG_CONFIG=*) config=${arg#KCONFIG_CONFIG=} ;;
+    *=*) ;;
+    -*) ;;
+    *) targets+=("$arg") ;;
+  esac
+done
+
+cd "$dir"
+
+# missing_symbols: SYMBOLS lines whose symbol the config does not mention.
+missing_symbols() {
+  local line sym
+  [[ -f SYMBOLS ]] || return 0
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    sym=${line%%=*}
+    command grep -Eq "^(# )?$sym([= ]|\$)" "$config" || printf '%s\n' "$line"
+  done <SYMBOLS
+}
+
+for target in "${targets[@]}"; do
+  case "$target" in
+    olddefconfig)
+      if [[ -e FAIL_OLDDEFCONFIG ]]; then
+        echo "make: *** [olddefconfig] Error 2 (fixture)" >&2
+        exit 2
+      fi
+      [[ -f "$config" ]] || { echo "make: no $config" >&2; exit 2; }
+      missing_symbols >>"$config"
+      ;;
+    listnewconfig)
+      [[ -f "$config" ]] || { echo "make: no $config" >&2; exit 2; }
+      missing_symbols
+      ;;
+    savedefconfig)
+      [[ -f "$config" ]] || { echo "make: no $config" >&2; exit 2; }
+      cp "$config" defconfig
+      ;;
+    *)
+      echo "make fixture: unsupported target $target" >&2
+      exit 2
+      ;;
+  esac
+done

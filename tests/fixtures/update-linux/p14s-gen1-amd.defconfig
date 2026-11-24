@@ -1,0 +1,4 @@
+# Fixture defconfig (minimal, as written by savedefconfig)
+CONFIG_FIXTURE_EXISTING_A=y
+CONFIG_FIXTURE_EXISTING_B=m
+CONFIG_LSM="landlock,yama"
