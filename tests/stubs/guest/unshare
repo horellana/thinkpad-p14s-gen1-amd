@@ -1,0 +1,17 @@
+#!/bin/sh
+# Stub for unshare; see lib.sh for the environment controls. On success it
+# skips leading options (which must not take a separate argument) and runs
+# the remaining command, if any, from PATH.
+# shellcheck source=tests/stubs/guest/lib.sh
+. "$(dirname "$0")/lib.sh"
+guest_stub unshare "$@"
+status=$?
+[ "$status" -eq 0 ] || exit "$status"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || exit 0
+exec "$@"

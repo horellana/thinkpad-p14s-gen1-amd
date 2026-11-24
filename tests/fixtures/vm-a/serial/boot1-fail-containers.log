@@ -1,0 +1,13 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+[    0.412345] nvme nvme0: pci function 0000:00:04.0
+[    1.103201] xhci_hcd 0000:00:03.0: xHCI Host Controller
+VMTEST PASS kernel-release
+VMTEST PASS luks-ext4-nvme
+VMTEST PASS lsm-no-btf
+VMTEST FAIL containers: veth setup failed
+VMTEST PASS nested-kvm
+VMTEST PASS removable-fs
+VMTEST PASS usb-storage
+VMTEST PASS usb-net
+VMTEST PASS s2idle-resume
+VMTEST HIBERNATE
