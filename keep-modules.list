@@ -1,0 +1,59 @@
+# Modules that must stay in the kernel config even when modprobed-db has not
+# seen them yet (hardware and workloads that come and go).
+
+# USB dock: Ethernet
+r8152
+cdc_ether
+
+# External storage and filesystems
+uas
+usb_storage
+exfat
+vfat
+ntfs3
+isofs
+udf
+
+# Bluetooth audio
+bnep
+rfcomm
+btusb
+btintel
+
+# Containers
+overlay
+veth
+br_netfilter
+bridge
+
+# Docker netfilter
+nf_tables
+nft_chain_nat
+nft_compat
+nft_counter
+nft_ct
+nft_masq
+nft_nat
+nf_conntrack
+nf_nat
+xt_conntrack
+xt_MASQUERADE
+xt_addrtype
+iptable_nat
+iptable_filter
+ip6table_nat
+
+# Virtualization
+kvm_amd
+kvm
+vfio_pci
+
+# Camera
+uvcvideo
+
+# Input devices
+hid_generic
+usbhid
+
+# Disk encryption
+dm_crypt
