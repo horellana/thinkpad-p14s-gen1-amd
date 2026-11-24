@@ -17,6 +17,7 @@
   #:use-module (guix packages)
   #:use-module (guix utils)
   #:use-module (guix base32)
+  #:use-module (srfi srfi-1)
   #:export (linux-thinkpad-p14s-gen1-amd))
 
 (define %linux-version "7.3.6")
@@ -47,6 +48,19 @@
     (package
       (inherit base)
       (version %linux-version)
+      ;; The initrd modules Guix reads through 'base-initrd-modules: the
+      ;; laptop's boot path (LUKS on NVMe, USB keyboard for the passphrase)
+      ;; plus the Guix test VM's drivers.  linux-libre's own list names
+      ;; hardware this kernel does not build.  Guix skips modules listed in
+      ;; modules.builtin, so naming a built-in one (nvme, xhci_pci) is safe.
+      ;; Every name here is also in keep-modules.list so regeneration keeps it.
+      (properties
+       (cons `(base-initrd-modules
+               . (("x86_64-linux"
+                   . ("nvme" "dm-crypt" "xhci_pci" "usbhid" "hid-generic"
+                      "virtio_pci" "virtio_blk" "virtio_net" "virtio_console"
+                      "9pnet_virtio" "9p" "cirrus-qemu"))))
+             (alist-delete 'base-initrd-modules (package-properties base))))
       (arguments
        (substitute-keyword-arguments (package-arguments base)
          ((#:phases phases)

@@ -48,6 +48,18 @@ kvm_amd
 kvm
 vfio_pci
 
+# Initrd modules of the package (base-initrd-modules) and the Guix test VM
+nvme
+xhci_pci
+virtio_pci
+virtio_blk
+virtio_net
+virtio_console
+9pnet
+9pnet_virtio
+9p
+cirrus_qemu
+
 # Camera
 uvcvideo
 
