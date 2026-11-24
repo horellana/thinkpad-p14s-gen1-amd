@@ -1,0 +1,7 @@
+amdgpu               9269248  18
+iwlwifi               536576  1 iwlmvm
+r8169                 110592  0
+btusb                  77824  0
+thinkpad_acpi         163840  0
+uvcvideo              147456  0
+snd_hda_intel          61440  3

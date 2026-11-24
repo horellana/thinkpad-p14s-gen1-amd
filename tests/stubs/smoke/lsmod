@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Stub for lsmod used by smoke-check tests. Logs argv to $STUB_LOG.
+# Prints the lsmod header, then the contents of $SMOKE_STUB_LSMOD_FILE
+# (lines "name size used-by").
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.bash"
+
+stub_log lsmod "$@"
+
+printf 'Module                  Size  Used by\n'
+if [[ -n ${SMOKE_STUB_LSMOD_FILE:-} ]]; then
+  cat "$SMOKE_STUB_LSMOD_FILE"
+fi
+exit 0

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Stub for docker used by smoke-check tests. Logs argv to $STUB_LOG.
+# Exit status: $SMOKE_STUB_DOCKER_EXIT (default 0); never touches a daemon.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.bash"
+
+stub_log docker "$@"
+
+status=${SMOKE_STUB_DOCKER_EXIT:-0}
+if ((status != 0)); then
+  echo "docker stub: failing with exit $status" >&2
+  exit "$status"
+fi
+exit 0
