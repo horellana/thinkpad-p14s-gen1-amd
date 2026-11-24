@@ -95,3 +95,23 @@ require_kernel_source() {
     skip "KERNEL_SOURCE_TARBALL=$KERNEL_SOURCE_TARBALL is not a file; slow test skipped"
   fi
 }
+
+# require_vm: skip unless the VM tests can run: VM_KERNEL_OUT names a directory
+# containing bzImage, and the KVM device (VM_A_KVM_DEVICE, default /dev/kvm) is
+# readable and writable. With VM_TESTS_REQUIRED=1 a missing prerequisite fails.
+require_vm() {
+  local kvm=${VM_A_KVM_DEVICE:-/dev/kvm} reason=''
+  if [[ -z "${VM_KERNEL_OUT:-}" ]]; then
+    reason="VM_KERNEL_OUT is not set (kernel output directory with bzImage)"
+  elif [[ ! -f "$VM_KERNEL_OUT/bzImage" ]]; then
+    reason="VM_KERNEL_OUT=$VM_KERNEL_OUT has no bzImage"
+  elif [[ ! -r "$kvm" || ! -w "$kvm" ]]; then
+    reason="$kvm is not readable and writable"
+  fi
+  [[ -z "$reason" ]] && return 0
+  if [[ "${VM_TESTS_REQUIRED:-}" == 1 ]]; then
+    echo "require_vm: $reason" >&2
+    return 1
+  fi
+  skip "$reason; VM test skipped"
+}

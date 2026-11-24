@@ -137,3 +137,36 @@ teardown() {
   [[ "$status" -eq 2 ]]
   [[ ! -e defconfig ]]
 }
+
+@test "guix stub build prints GUIX_STUB_BUILD_OUT and keeps the default otherwise" {
+  run guix build -f x.scm
+  [[ "$output" == /gnu/store/*-linux-stub ]]
+  GUIX_STUB_BUILD_OUT=/gnu/store/custom-out run guix build -f x.scm
+  [[ "$output" == /gnu/store/custom-out ]]
+}
+
+@test "guix stub build -S prints GUIX_STUB_SOURCE_OUT" {
+  export GUIX_STUB_BUILD_OUT=/gnu/store/build-out GUIX_STUB_SOURCE_OUT=/gnu/store/source-out
+  run guix build -S linux
+  [[ "$output" == /gnu/store/source-out ]]
+  run guix build linux
+  [[ "$output" == /gnu/store/build-out ]]
+}
+
+@test "guix stub build --dry-run and -n print GUIX_STUB_DRY_RUN_STDERR to stderr only" {
+  export GUIX_STUB_DRY_RUN_STDERR="would build: foo"
+  for flag in --dry-run -n; do
+    run --separate-stderr guix build "$flag" linux
+    [[ "$stderr" == *"would build: foo"* ]]
+    [[ "$output" != *"would build"* ]]
+  done
+  run --separate-stderr guix build linux
+  [[ "$stderr" != *"would build"* ]]
+}
+
+@test "guix stub gc -R prints the lines of GUIX_STUB_GC_REFS" {
+  printf '%s\n' /gnu/store/aaa-one /gnu/store/bbb-two >"$TEST_ROOT/refs"
+  GUIX_STUB_GC_REFS="$TEST_ROOT/refs" run guix gc -R /gnu/store/x
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == $'/gnu/store/aaa-one\n/gnu/store/bbb-two' ]]
+}
