@@ -71,12 +71,21 @@ output and compares it.
 
 ```sh
 # one run, wall clock (bash keyword `time`)
-time guix build --no-substitutes --check -L channel linux-thinkpad-p14s-gen1-amd
+time guix build --no-substitutes --check -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd
 
 # N runs with hyperfine (from Guix: guix shell hyperfine)
-guix shell hyperfine -- hyperfine --runs 3 --warmup 0 \
-  'guix build --no-substitutes --check -L channel linux-thinkpad-p14s-gen1-amd'
+guix shell hyperfine -- hyperfine -i --runs 3 --warmup 0 \
+  "guix build --no-substitutes --check -L $PWD/channel linux-thinkpad-p14s-gen1-amd"
 ```
+
+Run these from the repository root; `-L` must be an absolute path (a relative
+`-L channel` fails, because linux.scm's `local-file`s resolve against the load
+path).
+
+`hyperfine -i` ignores non-zero exit codes. If the kernel build is not
+bit-reproducible, `--check` exits non-zero on a mismatch and hyperfine would
+abort without it; the timings remain valid, but a mismatch means the build is
+not reproducible. This is unverified until the first multi-hour build.
 
 `--check` needs the output to exist, so build it once first (that first build
 can be run under `time` as run 1). For the baseline, use the nonguix `linux`
@@ -146,7 +155,7 @@ du -sh "$K/bzImage"; du -sh "$K/lib/modules"   # separate calls: du skips what i
 Use `du -sh "$K"` as the headline number, from the store item of the booted
 kernel (`du` of the profile symlink alone shows almost nothing without `-L`).
 For the custom kernel, `$K` is the store item of `linux-thinkpad-p14s-gen1-amd`
-(`guix build -L channel linux-thinkpad-p14s-gen1-amd`). Reference value seen on
+(`guix build -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd`). Reference value seen on
 this machine for nonguix's 7.2.12: about 181 MiB (`du -sh "$K"`), bzImage 17 MiB,
 modules 152 MiB. These are an observation, not the baseline; record the
 baseline in `docs/results/baseline.md`.

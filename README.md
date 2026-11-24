@@ -52,8 +52,12 @@ Full steps, version pinning and rollback: `docs/install.md`.
 To try it from a checkout without publishing:
 
 ```sh
-guix build -L channel linux-thinkpad-p14s-gen1-amd
+guix build -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd
 ```
+
+Run it from the repository root. `-L` must be an absolute path: the package's
+`local-file`s resolve against the load path, and a relative `-L channel` fails
+with `canonicalize-path: No such file or directory`.
 
 ## Layout
 

@@ -29,7 +29,13 @@ Tools come from `manifest.scm` (bats, shellcheck, ...).
 - Slow (real kernel source; runs `make *defconfig`/`localmodconfig`, never
   compiles the kernel, never downloads; skips with a message if the variable is
   unset):
-  `KERNEL_SOURCE_TARBALL=<path> guix shell -m manifest.scm -- bats -r tests/integration --filter-tags slow`
+  `KERNEL_SOURCE_TARBALL=<path> guix shell -m manifest.scm -m manifest-kernel.scm -- bats -r tests/integration --filter-tags slow`
+  `guix build -S -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd` prints a
+  usable tarball path.
+
+Any `guix ... -L` must use an absolute path (`-L "$PWD/channel"` from the repo
+root): linux.scm's `local-file`s resolve against the load path, so a relative
+`-L channel` fails with `canonicalize-path: No such file or directory`.
 
 Do not run the S1 and S3 slow tests at the same time.
 
