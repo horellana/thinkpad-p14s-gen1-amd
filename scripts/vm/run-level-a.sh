@@ -15,6 +15,12 @@
 #                      removed after a successful run, kept after a failure)
 #   VM_A_EXTRA_APPEND  extra kernel command line words
 #   VM_A_MEMORY / VM_A_SMP  guest memory in MiB (2048) and CPUs (2)
+#   VM_A_WAKE_DELAY    seconds after "VMTEST SUSPEND" (boot 3, s2idle) before
+#                      the runner sends system_wakeup on the QEMU monitor, and
+#                      again before it sends system_powerdown, when the guest
+#                      has not reported a result by itself (10)
+# Three boots: 1 the checks and hibernation, 2 the resume, 3 s2idle. Every boot
+# has a QEMU monitor on the fifos <workdir>/monitor.in and monitor.out.
 # Result lines go to stdout, diagnostics to stderr. Exit 0 all checks passed,
 # 1 a check failed, timed out or the guest crashed, 2 usage or precondition.
 set -uo pipefail
@@ -29,6 +35,7 @@ REPO="$(cd "$HERE/../.." && pwd)"
 CHECKS=(kernel-release luks-ext4-nvme lsm-no-btf containers nested-kvm
   removable-fs usb-storage usb-net s2idle-resume hibernate-resume)
 GRACE=3
+wake_delay=${VM_A_WAKE_DELAY:-10}
 
 say() { echo "vm-a: $*" >&2; }
 
@@ -54,7 +61,7 @@ while (($# > 0)); do
   esac
 done
 check_timeout=${VM_A_CHECK_TIMEOUT:-120}
-for v in "$timeout_s" "$check_timeout" "${VM_A_MEMORY:-2048}" "${VM_A_SMP:-2}"; do
+for v in "$timeout_s" "$check_timeout" "${VM_A_MEMORY:-2048}" "${VM_A_SMP:-2}" "${VM_A_WAKE_DELAY:-10}"; do
   [[ "$v" =~ ^[1-9][0-9]*$ ]] || precondition "not a positive integer: $v"
 done
 qemu=${VM_A_QEMU:-qemu-system-x86_64}
@@ -127,7 +134,7 @@ if [[ -z "$initramfs" ]]; then
 fi
 [[ -f "$initramfs" ]] || precondition "initramfs $initramfs does not exist"
 
-# Drives, created once and reused by both boots.
+# Drives, created once and reused by every boot.
 for img in nvme-data:256M nvme-swap:1536M usb-uas:64M usb-storage:64M; do
   truncate -s "${img#*:}" "$workdir/${img%%:*}.img" ||
     precondition "cannot create the drive images in $workdir"
@@ -148,13 +155,32 @@ serial_tail() {
   serial_lines "$1" | tail -n 50 >&2
 }
 
+# has_result N: the serial log of boot N has a PASS or FAIL result line.
+has_result() {
+  serial_lines "$1" | command grep -aqE '^VMTEST (PASS|FAIL) '
+}
+
+# monitor_send CMD: write one command line to the QEMU monitor of the boot.
+# Opened read-write so that it never blocks.
+monitor_send() {
+  say "sending $1 on the QEMU monitor"
+  printf '%s\n' "$1" 1<>"$workdir/monitor.in"
+}
+
 # run_boot N: boot the guest and wait for it to finish (DONE) or hibernate.
+# After "VMTEST SUSPEND" without a result for $wake_delay seconds it sends
+# system_wakeup on the monitor, and system_powerdown after another delay.
 # Returns 0 when boot N ended in an orderly way, 1 after printing a failure.
 run_boot() {
   local n=$1 args deadline=$((SECONDS + timeout_s)) status
+  local suspended=0 stage=0 since=0 source
   : >"$workdir/serial-boot$n.log"
+  for source in in out; do
+    [[ -p "$workdir/monitor.$source" ]] || mkfifo "$workdir/monitor.$source"
+  done
   args=(-enable-kvm -cpu host -machine q35 -nodefaults -no-reboot -display none
     -m "${VM_A_MEMORY:-2048}" -smp "${VM_A_SMP:-2}" -rtc base=utc
+    -monitor "pipe:$workdir/monitor"
     -kernel "$kernel_out/bzImage" -initrd "$initramfs"
     -append "console=ttyS0 panic=-1 vmtest.boot=$n vmtest.release=$release vmtest.check_timeout=$check_timeout${VM_A_EXTRA_APPEND:+ $VM_A_EXTRA_APPEND}"
     -serial "file:$workdir/serial-boot$n.log"
@@ -175,11 +201,26 @@ run_boot() {
       serial_tail "$n"
       return 1
     fi
+    if ((stage < 2)) && seen "$n" SUSPEND && ! has_result "$n"; then
+      if ((!suspended)); then suspended=1; since=$SECONDS; fi
+      if ((SECONDS - since >= wake_delay)); then
+        if ((stage == 0)); then monitor_send system_wakeup; else monitor_send system_powerdown; fi
+        stage=$((stage + 1))
+        since=$SECONDS
+      fi
+    fi
     sleep 0.2
   done
   wait "$qemu_pid"
   status=$?
   qemu_pid=''
+  if ((suspended)); then
+    case $stage in
+      0) say "s2idle woke by itself (RTC alarm)" ;;
+      1) say "s2idle wake source: system_wakeup" ;;
+      *) say "s2idle wake source: system_powerdown" ;;
+    esac
+  fi
   if ! seen "$n" DONE && ! seen "$n" HIBERNATE; then
     say "QEMU exited with status $status before the guest finished (boot $n)"
     serial_tail "$n"
@@ -191,16 +232,19 @@ run_boot() {
 
 # Results of boot 1 are kept as received even when it fails. A boot 2 that did
 # not end in an orderly way proves nothing about the resume, so it is ignored.
+# Boot 3 (s2idle) is independent of the hibernation result and always runs.
 boots=1
 run_boot 1 || failed=1
 if ((!failed)) && ! seen 1 DONE && seen 1 HIBERNATE; then
   if run_boot 2; then boots=2; else failed=1; fi
 fi
+run_boot 3 || failed=1
 
 # Collect the results of every boot.
 declare -A state detail
 unknown=()
-for ((b = 1; b <= boots; b++)); do
+for ((b = 1; b <= 3; b++)); do
+  ((b == 2 && boots < 2)) && continue
   while IFS= read -r line; do
     [[ "$line" == "VMTEST "* ]] || continue
     body=${line#VMTEST }

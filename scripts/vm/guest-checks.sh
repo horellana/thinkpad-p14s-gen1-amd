@@ -2,11 +2,13 @@
 # Level A guest checks: run by /init inside the QEMU guest (also runnable under
 # a fake root for tests). Every path is prefixed by ${VMTEST_ROOT:-}; tools come
 # from PATH. Kernel command line parameters (from $ROOT/proc/cmdline):
-#   vmtest.boot=1|2            boot 1 runs the checks, boot 2 tries to resume
+#   vmtest.boot=1|2|3          boot 1 runs the checks and hibernates, boot 2 tries
+#                              to resume, boot 3 runs only s2idle-resume
 #   vmtest.release=<release>   expected `uname -r`
 #   vmtest.check_timeout=<s>   per-tool timeout (default 120)
 # stdout carries only protocol lines:
-#   VMTEST PASS <check> | VMTEST FAIL <check>: <detail> | VMTEST HIBERNATE | VMTEST DONE
+#   VMTEST PASS <check> | VMTEST FAIL <check>: <detail> | VMTEST HIBERNATE | VMTEST SUSPEND |
+#   VMTEST DONE
 # A failing check never stops the later ones; diagnostics go to stderr.
 
 ROOT=${VMTEST_ROOT:-}
@@ -311,21 +313,34 @@ wait_for_bound() {
   done
 }
 
-chk_s2idle_resume() {
+# boot3_s2idle: select s2idle, arm the RTC alarm, freeze. The write returns once
+# the guest woke up; the runner may wake it through the QEMU monitor.
+boot3_s2idle() {
   si_f=$ROOT/sys/power/mem_sleep
   si_cur=$(tr -d '[]' <"$si_f" 2>/dev/null)
   case " $si_cur " in
     *" s2idle "*) ;;
     *)
-      DETAIL="s2idle is not offered in mem_sleep ($si_cur)"
-      return 1
+      printf 'VMTEST FAIL s2idle-resume: s2idle is not offered in mem_sleep (%s)\n' "$(printf '%s' "$si_cur" | oneline)"
+      return 0
       ;;
   esac
   if ! (printf '%s\n' s2idle >"$si_f") 2>"$TMP/err"; then
-    DETAIL="selecting s2idle failed: $(oneline <"$TMP/err")"
-    return 1
+    printf 'VMTEST FAIL s2idle-resume: selecting s2idle failed: %s\n' "$(oneline <"$TMP/err")"
+    return 0
   fi
-  step "rtcwake" rtcwake -u -m freeze -s 3 || return 1
+  if ! step "rtcwake" rtcwake -u -m no -s 3; then
+    printf 'VMTEST FAIL s2idle-resume: %s\n' "$(printf '%s' "$DETAIL" | oneline)"
+    return 0
+  fi
+  printf 'VMTEST SUSPEND\n'
+  # No timeout: the write returns only after the guest woke up.
+  if (printf '%s\n' freeze >"$ROOT/sys/power/state") 2>"$TMP/err"; then
+    printf 'VMTEST PASS s2idle-resume\n'
+  else
+    si_msg=$(oneline <"$TMP/err")
+    printf 'VMTEST FAIL s2idle-resume: write to /sys/power/state failed: %s\n' "${si_msg:-error}"
+  fi
 }
 
 # --- hibernation -------------------------------------------------------------
@@ -407,7 +422,9 @@ boot2_resume() {
 
 # --- main --------------------------------------------------------------------
 
-if [ "$BOOT" = 2 ]; then
+if [ "$BOOT" = 3 ]; then
+  boot3_s2idle
+elif [ "$BOOT" = 2 ]; then
   boot2_resume
 else
   result chk_kernel_release kernel-release
@@ -418,7 +435,6 @@ else
   result chk_removable_fs removable-fs
   result chk_usb_storage usb-storage
   result chk_usb_net usb-net
-  result chk_s2idle_resume s2idle-resume
   boot1_hibernate
 fi
 printf 'VMTEST DONE\n'
