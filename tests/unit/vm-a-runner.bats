@@ -18,7 +18,12 @@
 #    default healthy boot 3 supplies PASS s2idle-resume;
 #  - the generator is called as make-initramfs.sh --kernel-out <dir> --out <f>
 #    and <f> becomes -initrd;
-#  - QEMU gets an "-rtc" option.
+#  - QEMU gets an "-rtc" option;
+#  - guest protocol lines arrive on the result port (the second -serial,
+#    results-boot<N>.log); the console (the first -serial, serial-boot<N>.log)
+#    only feeds the diagnostics. The stub replays QSTUB_SERIAL_<N> into the
+#    result port and QSTUB_CONSOLE_<N> into the console (see
+#    vm-a-ports-runner.bats for the port routing itself).
 
 bats_require_minimum_version 1.5.0
 
@@ -157,7 +162,7 @@ qemu_dead() {
 @test "boot 2 uses the same devices and drives as boot 1 apart from the boot number and the serial file" {
   run_runner
   [[ "$status" -eq 0 ]]
-  norm() { argv_of "$1" | sed 's/vmtest\.boot=[0-9]/vmtest.boot=N/; s/serial-boot[0-9]/serial-bootN/'; }
+  norm() { argv_of "$1" | sed 's/vmtest\.boot=[0-9]/vmtest.boot=N/; s/serial-boot[0-9]/serial-bootN/; s/results-boot[0-9]/results-bootN/'; }
   [[ "$(norm 1)" == "$(norm 2)" ]]
   [[ " $(arg_after 2 -append) " == *" vmtest.boot=2 "* ]]
   [[ "$(arg_after 2 -serial)" == *serial-boot2.log ]]
@@ -195,6 +200,7 @@ qemu_dead() {
 # T94
 @test "kernel noise, CRLF line endings and mid-line marker text are tolerated" {
   export QSTUB_SERIAL_1="$FIX/boot1-noisy-crlf.log" QSTUB_SERIAL_2="$FIX/boot2-noisy-crlf.log"
+  export QSTUB_CONSOLE_1="$BATS_TEST_DIRNAME/../fixtures/vm-a/ports/console-noisy-crlf.log"
   run_runner
   echo "stderr: $stderr"
   [[ "$status" -eq 0 ]]
@@ -229,7 +235,8 @@ qemu_dead() {
 # T96
 @test "a silent hang times out naming boot 1, prints the last 50 serial lines, kills QEMU and returns within the timeout plus grace" {
   seq -f 'serial-line-%03g' 1 60 >"$TEST_ROOT/noise.log"
-  export QSTUB_SERIAL_1="$TEST_ROOT/noise.log" QSTUB_MODE_1=hang VM_A_TIMEOUT=2
+  unset QSTUB_SERIAL_1
+  export QSTUB_CONSOLE_1="$TEST_ROOT/noise.log" QSTUB_MODE_1=hang VM_A_TIMEOUT=2
   local start=$SECONDS
   run_runner
   local elapsed=$((SECONDS - start))
@@ -278,7 +285,8 @@ qemu_dead() {
 }
 
 @test "QEMU exiting with status 0 after a kernel panic fails at once and shows the panic" {
-  export QSTUB_SERIAL_1="$FIX/boot1-panic.log" QSTUB_MODE_1=exit:0 VM_A_TIMEOUT=60
+  unset QSTUB_SERIAL_1
+  export QSTUB_CONSOLE_1="$FIX/boot1-panic.log" QSTUB_MODE_1=exit:0 VM_A_TIMEOUT=60
   local start=$SECONDS
   run_runner
   [[ "$status" -eq 1 ]]

@@ -12,6 +12,9 @@
 #    (entries whose name contains ":" are interfaces);
 #  - s2idle runs in boot 3 only (vm-a-three-boot-guest.bats); boot 1 runs
 #    the first eight checks and then the hibernation flow;
+#  - USB disks: the block device of a USB interface appears as
+#    sys/devices/usb1/<iface>/host0/target0:0:0/0:0:0:0/block/<name> with a
+#    symlink sys/block/<name> to it (see add_usb_disk, vm-a-usb-settle.bats);
 #  - hibernation: write "disk" to sys/power/state; boot 2 writes the maj:min
 #    found in sys/class/block/dm-0/dev (or sys/block/dm-0/dev) to
 #    sys/power/resume;
@@ -69,12 +72,24 @@ make_root() {
   bind_usb uas 1-1:1.0
   bind_usb usb-storage 1-2:1.0
   bind_usb cdc_ether 1-3:1.0
+  add_usb_disk 1-1:1.0 sda
+  add_usb_disk 1-2:1.0 sdb
 }
 
 # bind_usb DRIVER IFACE: make IFACE appear bound to DRIVER, as sysfs does.
 bind_usb() {
   mkdir -p "$R/sys/devices/usb1/$2"
   ln -s "../../../../devices/usb1/$2" "$R/sys/bus/usb/drivers/$1/$2"
+}
+
+# add_usb_disk IFACE NAME: a block device below the USB interface IFACE, as the
+# kernel exposes it: <iface>/hostN/targetN:0:0/N:0:0:0/block/NAME, with the
+# sys/block/NAME symlink to it.
+add_usb_disk() {
+  local rel="devices/usb1/$1/host0/target0:0:0/0:0:0:0/block/$2"
+  mkdir -p "$R/sys/$rel" "$R/sys/block"
+  printf '8:0\n' >"$R/sys/$rel/dev"
+  ln -s "../$rel" "$R/sys/block/$2"
 }
 
 # set_cmdline BOOT RELEASE CHECK_TIMEOUT (RELEASE empty: omit the parameter)
@@ -245,8 +260,18 @@ assert_boot1() {
   rm "$R/sys/bus/usb/drivers/uas/1-1:1.0"
   bind_usb usb-storage 1-1:1.0
   run_guest
-  assert_boot1 usb-storage
-  [[ "$detail" == *uas* ]]
+  echo "stderr: $stderr"
+  assert_protocol
+  mapfile -t lines <<<"$output"
+  local i
+  for i in 0 1 2 3 4 5; do
+    [[ "${lines[i]}" == "VMTEST PASS ${CHECKS[i]}" ]] || { echo "line $i: want PASS ${CHECKS[i]}, got [${lines[i]}]"; false; }
+  done
+  [[ "${lines[6]}" == "VMTEST FAIL usb-storage: "?* ]]
+  [[ "${lines[6]}" == *uas* ]]
+  # no disk is left under a uas-bound interface, so the hibernation does not
+  # start (see vm-a-usb-settle.bats)
+  [[ "${lines[-1]}" == "VMTEST DONE" ]]
 }
 
 @test "a USB network device bound to rndis_host instead of cdc_ether fails usb-net naming cdc_ether" {

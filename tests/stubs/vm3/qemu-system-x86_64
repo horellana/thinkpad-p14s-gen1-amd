@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # Stub for qemu-system-x86_64 for the three-boot level A runner tests. Never
 # boots anything. Like tests/stubs/vm/ it records its argv and replays scripted
-# serial output into the file named by "-serial file:<path>", and in addition
-# it serves the human monitor named by "-monitor pipe:<base>" (fifos
-# <base>.in and <base>.out, created here when missing) so that the runner's
-# monitor commands can be observed and can trigger scripted serial output.
+# output into the files named by "-serial file:<path>": the first -serial is
+# the guest console (ttyS0), the second the result port (ttyS1); with a single
+# -serial both streams go to it, console first. In addition it serves the human
+# monitor named by "-monitor pipe:<base>" (fifos <base>.in and <base>.out,
+# created here when missing) so that the runner's monitor commands can be
+# observed and can trigger scripted result output.
 # The boot number comes from "vmtest.boot=<N>" in the -append string.
 # Environment (N is 1, 2 or 3):
 #   QSTUB_DIR              directory for records (default: dirname of STUB_LOG)
-#   QSTUB_SERIAL_<N>      file replayed into the serial file at once
-#                          (unset: the serial file is created empty)
+#   QSTUB_CONSOLE_<N>     file replayed into the console file at once
+#                          (unset: the console file is created empty)
+#   QSTUB_SERIAL_<N>      file replayed into the result file at once
+#                          (unset: the result file is created empty)
 #   QSTUB_AFTER_CMD_<N>   monitor command (a whole line, e.g. system_wakeup)
 #                          that releases QSTUB_AFTER_SERIAL_<N>; unset: the
 #                          after-serial is appended after QSTUB_AFTER_DELAY_<N>
-#   QSTUB_AFTER_SERIAL_<N> file appended to the serial file when released
+#   QSTUB_AFTER_SERIAL_<N> file appended to the result file when released
 #   QSTUB_AFTER_DELAY_<N> seconds to wait before appending it when no
 #                          QSTUB_AFTER_CMD_<N> is set (default 0)
 #   QSTUB_MODE_<N>        normal (default): finish the script, exit 0
@@ -34,11 +38,11 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "$0")")/../lib.bash"
 
 dir=${QSTUB_DIR:-$(dirname "${STUB_LOG:?STUB_LOG or QSTUB_DIR required}")}
-boot=0 serial='' initrd='' monitor=''
+boot=0 initrd='' monitor='' serials=()
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
   case "${args[i]}" in
-    -serial) serial=${args[i + 1]#file:} ;;
+    -serial) serials+=("${args[i + 1]#file:}") ;;
     -initrd) initrd=${args[i + 1]} ;;
     -monitor) monitor=${args[i + 1]} ;;
     -append)
@@ -67,9 +71,24 @@ fi
 
 var() { local n=$1_$boot; printf '%s' "${!n:-}"; }
 
-if [[ -n "$serial" ]]; then
+console='' results=''
+if ((${#serials[@]} >= 2)); then
+  console=${serials[0]}
+  results=${serials[${#serials[@]} - 1]}
+elif ((${#serials[@]} == 1)); then
+  results=${serials[0]}
+fi
+if [[ -n "$results" ]]; then
   src=$(var QSTUB_SERIAL)
-  if [[ -n "$src" ]]; then cat "$src" >"$serial"; else : >"$serial"; fi
+  csrc=$(var QSTUB_CONSOLE)
+  : >"$results"
+  if [[ -n "$console" ]]; then
+    : >"$console"
+    if [[ -n "$csrc" ]]; then cat "$csrc" >"$console"; fi
+  elif [[ -n "$csrc" ]]; then
+    cat "$csrc" >>"$results"
+  fi
+  if [[ -n "$src" ]]; then cat "$src" >>"$results"; fi
 fi
 
 mode=$(var QSTUB_MODE)
@@ -78,7 +97,7 @@ after_cmd=$(var QSTUB_AFTER_CMD)
 after_serial=$(var QSTUB_AFTER_SERIAL)
 after_done=0
 release_after() {
-  if [[ -n "$after_serial" && -n "$serial" ]]; then cat "$after_serial" >>"$serial"; fi
+  if [[ -n "$after_serial" && -n "$results" ]]; then cat "$after_serial" >>"$results"; fi
   after_done=1
 }
 

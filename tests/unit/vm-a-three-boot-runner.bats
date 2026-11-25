@@ -16,7 +16,10 @@
 #  - the wake source that preceded the result is named on stderr: the monitor
 #    command name ("system_wakeup" or "system_powerdown") when one was needed;
 #  - a boot 3 that times out or exits early fails only s2idle-resume, which
-#    then reads "FAIL s2idle-resume: no result"; the other lines keep theirs.
+#    then reads "FAIL s2idle-resume: no result"; the other lines keep theirs;
+#  - protocol lines come from the result port (QSTUB_SERIAL_<N>, the second
+#    -serial); kernel messages (QSTUB_CONSOLE_<N>, the first -serial) only feed
+#    the diagnostics.
 
 bats_require_minimum_version 1.5.0
 
@@ -121,7 +124,7 @@ qemu_dead() {
   [[ " $(arg_after 3 -append) " == *" vmtest.boot=3 "* ]]
   [[ " $(arg_after 3 -append) " == *" vmtest.release=7.3.6-p14s-gen1-amd "* ]]
   [[ "$(arg_after 3 -serial)" == *serial-boot3.log ]]
-  norm() { argv_of "$1" | sed 's/vmtest\.boot=[0-9]/vmtest.boot=N/; s/serial-boot[0-9]/serial-bootN/'; }
+  norm() { argv_of "$1" | sed 's/vmtest\.boot=[0-9]/vmtest.boot=N/; s/serial-boot[0-9]/serial-bootN/; s/results-boot[0-9]/results-bootN/'; }
   [[ "$(norm 1)" == "$(norm 3)" ]]
   ! argv_of 3 | command grep -qi virtio
 }
@@ -200,7 +203,8 @@ qemu_dead() {
 }
 
 @test "a boot 3 that exits before any result fails only s2idle-resume with the exit status and the serial tail" {
-  export QSTUB_SERIAL_3="$FIX/boot3-crash.log" QSTUB_MODE_3=exit:3 VM_A_TIMEOUT=60
+  unset QSTUB_SERIAL_3
+  export QSTUB_CONSOLE_3="$FIX/boot3-crash.log" QSTUB_MODE_3=exit:3 VM_A_TIMEOUT=60
   local start=$SECONDS
   run_runner
   echo "stderr: $stderr"

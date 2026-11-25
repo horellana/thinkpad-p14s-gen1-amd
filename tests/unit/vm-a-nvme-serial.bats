@@ -52,11 +52,23 @@ make_root() {
   bind_usb uas 1-1:1.0
   bind_usb usb-storage 1-2:1.0
   bind_usb cdc_ether 1-3:1.0
+  add_usb_disk 1-1:1.0 sda
+  add_usb_disk 1-2:1.0 sdb
 }
 
 bind_usb() {
   mkdir -p "$R/sys/devices/usb1/$2"
   ln -s "../../../../devices/usb1/$2" "$R/sys/bus/usb/drivers/$1/$2"
+}
+
+# add_usb_disk IFACE NAME: a block device below the USB interface IFACE, as the
+# kernel exposes it, with the sys/block/NAME symlink (boot 1 waits for the USB
+# disks before it hibernates).
+add_usb_disk() {
+  local rel="devices/usb1/$1/host0/target0:0:0/0:0:0:0/block/$2"
+  mkdir -p "$R/sys/$rel" "$R/sys/block"
+  printf '8:0\n' >"$R/sys/$rel/dev"
+  ln -s "../$rel" "$R/sys/block/$2"
 }
 
 set_cmdline() {
