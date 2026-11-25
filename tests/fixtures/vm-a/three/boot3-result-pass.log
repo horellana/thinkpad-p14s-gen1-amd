@@ -1,0 +1,4 @@
+[    5.000000] PM: suspend exit
+VMTEST PASS s2idle-resume
+VMTEST DONE
+[    5.500000] reboot: Power down

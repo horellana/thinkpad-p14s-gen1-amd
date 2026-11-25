@@ -1,0 +1,5 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+[    2.500000] PM: hibernation: Basic memory bitmaps freed
+VMTEST PASS hibernate-resume
+VMTEST DONE
+[    3.000000] reboot: Power down

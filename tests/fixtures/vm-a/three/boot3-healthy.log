@@ -1,0 +1,7 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+[    1.000000] PM: suspend entry (s2idle)
+VMTEST SUSPEND
+[    5.000000] PM: suspend exit
+VMTEST PASS s2idle-resume
+VMTEST DONE
+[    5.500000] reboot: Power down

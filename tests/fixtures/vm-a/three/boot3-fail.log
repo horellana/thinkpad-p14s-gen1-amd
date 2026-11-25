@@ -1,0 +1,5 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+VMTEST SUSPEND
+[    5.000000] PM: suspend exit
+VMTEST FAIL s2idle-resume: write to /sys/power/state failed
+VMTEST DONE

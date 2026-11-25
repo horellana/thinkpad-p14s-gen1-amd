@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Stub for qemu-system-x86_64 for the three-boot level A runner tests. Never
+# boots anything. Like tests/stubs/vm/ it records its argv and replays scripted
+# serial output into the file named by "-serial file:<path>", and in addition
+# it serves the human monitor named by "-monitor pipe:<base>" (fifos
+# <base>.in and <base>.out, created here when missing) so that the runner's
+# monitor commands can be observed and can trigger scripted serial output.
+# The boot number comes from "vmtest.boot=<N>" in the -append string.
+# Environment (N is 1, 2 or 3):
+#   QSTUB_DIR              directory for records (default: dirname of STUB_LOG)
+#   QSTUB_SERIAL_<N>      file replayed into the serial file at once
+#                          (unset: the serial file is created empty)
+#   QSTUB_AFTER_CMD_<N>   monitor command (a whole line, e.g. system_wakeup)
+#                          that releases QSTUB_AFTER_SERIAL_<N>; unset: the
+#                          after-serial is appended after QSTUB_AFTER_DELAY_<N>
+#   QSTUB_AFTER_SERIAL_<N> file appended to the serial file when released
+#   QSTUB_AFTER_DELAY_<N> seconds to wait before appending it when no
+#                          QSTUB_AFTER_CMD_<N> is set (default 0)
+#   QSTUB_MODE_<N>        normal (default): finish the script, exit 0
+#                          exit:<code>:      finish the script, exit <code>
+#                          hang:             finish the script, then sleep until
+#                                            killed (monitor commands are logged
+#                                            and ignored)
+#   QSTUB_WAIT_MAX_<N>    seconds to wait for QSTUB_AFTER_CMD_<N> before giving
+#                          up and exiting with status 99 (default 60)
+# Records:
+#   $STUB_LOG                  "qemu-start <N> <argv0>", "qemu-initrd <yes|no>",
+#                              "qemu-end <N>" (not written when killed)
+#   $QSTUB_DIR/argv-boot<N>    one argument per line
+#   $QSTUB_DIR/qemu-<N>.pid    pid of the (possibly hanging) process
+#   $QSTUB_DIR/monitor-boot<N>.log  every line received on the monitor, in order
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "$(readlink -f "$0")")/../lib.bash"
+
+dir=${QSTUB_DIR:-$(dirname "${STUB_LOG:?STUB_LOG or QSTUB_DIR required}")}
+boot=0 serial='' initrd='' monitor=''
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  case "${args[i]}" in
+    -serial) serial=${args[i + 1]#file:} ;;
+    -initrd) initrd=${args[i + 1]} ;;
+    -monitor) monitor=${args[i + 1]} ;;
+    -append)
+      if [[ "${args[i + 1]}" =~ vmtest\.boot=([0-9]+) ]]; then boot=${BASH_REMATCH[1]}; fi
+      ;;
+  esac
+done
+
+printf '%s\n' "$@" >"$dir/argv-boot$boot"
+printf '%s\n' "$$" >"$dir/qemu-$boot.pid"
+: >"$dir/monitor-boot$boot.log"
+stub_log qemu-start "$boot" "$0"
+if [[ -n "$initrd" && -f "$initrd" ]]; then stub_log qemu-initrd yes; else stub_log qemu-initrd no; fi
+
+# Monitor fifos, opened read-write so that neither end ever blocks.
+have_monitor=0
+if [[ "$monitor" == pipe:* ]]; then
+  base=${monitor#pipe:}
+  for end in in out; do
+    [[ -p "$base.$end" ]] || mkfifo "$base.$end"
+  done
+  exec 7<>"$base.in" 8<>"$base.out"
+  printf 'QEMU stub monitor\n(qemu) ' >&8
+  have_monitor=1
+fi
+
+var() { local n=$1_$boot; printf '%s' "${!n:-}"; }
+
+if [[ -n "$serial" ]]; then
+  src=$(var QSTUB_SERIAL)
+  if [[ -n "$src" ]]; then cat "$src" >"$serial"; else : >"$serial"; fi
+fi
+
+mode=$(var QSTUB_MODE)
+mode=${mode:-normal}
+after_cmd=$(var QSTUB_AFTER_CMD)
+after_serial=$(var QSTUB_AFTER_SERIAL)
+after_done=0
+release_after() {
+  if [[ -n "$after_serial" && -n "$serial" ]]; then cat "$after_serial" >>"$serial"; fi
+  after_done=1
+}
+
+if [[ -z "$after_cmd" ]]; then
+  delay=$(var QSTUB_AFTER_DELAY)
+  [[ "${delay:-0}" == 0 ]] || sleep "$delay"
+  release_after
+fi
+
+wait_max=$(var QSTUB_WAIT_MAX)
+deadline=$((SECONDS + ${wait_max:-60}))
+line=''
+while [[ "$mode" == hang || $after_done -eq 0 ]]; do
+  if ((have_monitor)) && IFS= read -r -t 0.2 line <&7; then
+    line=${line%$'\r'}
+    printf '%s\n' "$line" >>"$dir/monitor-boot$boot.log"
+    if ((!after_done)) && [[ "$line" == "$after_cmd" ]]; then release_after; fi
+  elif ((!have_monitor)); then
+    sleep 0.2
+  fi
+  if [[ "$mode" != hang ]] && ((SECONDS >= deadline)); then
+    stub_log qemu-end "$boot"
+    exit 99
+  fi
+done
+
+stub_log qemu-end "$boot"
+case "$mode" in
+  exit:*) exit "${mode#exit:}" ;;
+esac
