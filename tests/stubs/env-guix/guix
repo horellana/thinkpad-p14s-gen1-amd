@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Wrapper stub for guix: for `guix build` appends one line
+# "GUIX_BUILD_OPTIONS=<value>" to $ENVSTUB_LOG ("<unset>" when the variable is
+# not exported), then runs the shared stub (tests/stubs/guix), which logs argv.
+set -euo pipefail
+if [[ "${1:-}" == build && -n "${ENVSTUB_LOG:-}" ]]; then
+  if [[ -v GUIX_BUILD_OPTIONS ]]; then
+    printf 'GUIX_BUILD_OPTIONS=%s\n' "$GUIX_BUILD_OPTIONS" >>"$ENVSTUB_LOG"
+  else
+    printf 'GUIX_BUILD_OPTIONS=<unset>\n' >>"$ENVSTUB_LOG"
+  fi
+fi
+exec "$(dirname "${BASH_SOURCE[0]}")/../guix" "$@"
