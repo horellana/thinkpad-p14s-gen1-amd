@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Stub for depmod. Logs argv to $STUB_LOG.
+#   usage: depmod -b ROOT VERSION
+#   writes ROOT/lib/modules/VERSION/modules.dep and modules.dep.bin
+#   exit status: $DEPMOD_STUB_EXIT (default 0); on failure nothing is written
+#   and nothing is printed, so the caller must report the failure itself
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.bash"
+
+stub_log depmod "$@"
+
+status=${DEPMOD_STUB_EXIT:-0}
+((status == 0)) || exit "$status"
+
+root=''
+ver=''
+while (($# > 0)); do
+  case "$1" in
+    -b) root=${2:-}; shift 2 ;;
+    -*) shift ;;
+    *) ver=$1; shift ;;
+  esac
+done
+[[ -n "$root" && -n "$ver" && -d "$root/lib/modules/$ver" ]] || exit 1
+printf 'kernel/drivers/md/dm-crypt.ko.zst:\n' >"$root/lib/modules/$ver/modules.dep"
+printf 'depmod stub binary index\n' >"$root/lib/modules/$ver/modules.dep.bin"
+exit 0

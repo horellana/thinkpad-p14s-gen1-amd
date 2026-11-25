@@ -3,4 +3,4 @@
 ;;   guix shell -m manifest.scm -- bats -r tests/integration --filter-tags '!slow'
 (specifications->manifest
  '("bats" "bash" "coreutils" "findutils" "grep" "sed" "gawk" "diffutils"
-   "tar" "xz" "gzip" "jq" "curl" "gnupg" "git" "shellcheck" "cpio"))
+   "tar" "xz" "gzip" "jq" "curl" "gnupg" "git" "shellcheck" "cpio" "kmod"))
