@@ -158,15 +158,18 @@ ALL="unit integration slow build post-build system-build vm-a vm-b"
 @test "T119 without VERIFY_RESULTS_DIR the timings go to docs/results of the repo" {
   local repo="$TEST_ROOT/repo"
   copy_repo_tree "$repo" scripts docs/results
-  local before
+  local before copy_before new
   before=$(find "$REPO_ROOT/docs/results" -name 'verify-*.tsv' | wc -l)
+  # the copy may already hold timings (an outer verify.sh run, committed results)
+  copy_before=$(find "$repo/docs/results" -name 'verify-*.tsv' | sort)
   unset VERIFY_RESULTS_DIR
   VF_REPO="$repo"
   vf_run --to unit
   [[ "$status" -eq 0 ]]
-  local -a f=("$repo"/docs/results/verify-*.tsv)
-  [[ ${#f[@]} -eq 1 && -f "${f[0]}" ]]
-  [[ "$(head -1 "${f[0]}")" == $'stage\tstatus\tseconds\tstarted_utc' ]]
+  new=$(comm -13 <(printf '%s\n' "$copy_before") \
+    <(find "$repo/docs/results" -name 'verify-*.tsv' | sort))
+  [[ -n "$new" && "$(printf '%s\n' "$new" | wc -l)" -eq 1 && -f "$new" ]]
+  [[ "$(head -1 "$new")" == $'stage\tstatus\tseconds\tstarted_utc' ]]
   [[ "$(find "$REPO_ROOT/docs/results" -name 'verify-*.tsv' | wc -l)" -eq "$before" ]]
 }
 
