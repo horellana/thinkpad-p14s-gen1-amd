@@ -31,6 +31,9 @@ Environment: UPDATE_LINUX_RELEASES_URL, UPDATE_LINUX_MIRROR, UPDATE_LINUX_KEYRIN
 USAGE
 }
 
+# shellcheck source=scripts/lib/build-cores.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/build-cores.sh"
+
 die() {
   echo "error: $*" >&2
   exit 1
@@ -153,6 +156,7 @@ mv "$scm_new" "$scm"
 echo "updated to $latest ($hash)"
 
 if ((build)); then
+  export_build_cores || exit
   start=$SECONDS
   if out=$(guix build -L "$repo/channel" linux-thinkpad-p14s-gen1-amd); then
     echo "$out"

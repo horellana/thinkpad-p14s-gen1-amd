@@ -113,8 +113,8 @@ for VMs, so a default Guix `operating-system` and Guix test VMs build with it.
   `scripts/vm/run-level-a.sh`.
 - Build cores: this machine's guix-daemon runs with `--cores=2`. Set
   `KERNEL_BUILD_CORES` (default `nproc`; also `GUIX_BUILD_OPTIONS=--cores=N`)
-  to build faster. The scripts that apply it are being fixed; until then pass
-  `--cores=N` to `guix build` yourself.
+  to build faster; the repository scripts apply it through
+  `GUIX_BUILD_OPTIONS`. Plain `guix build` calls need `--cores=N`.
 - After booting the kernel: `sudo -v`, then `SMOKE_DOCKER_IMAGE=<local image>
   scripts/smoke-check.sh`. The check uses `sudo -n dmesg`, and without a fresh
   sudo timestamp it reports "a password is required". The image must already be

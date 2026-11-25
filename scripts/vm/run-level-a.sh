@@ -5,7 +5,8 @@
 # Environment (CLI > environment > default):
 #   VM_A_QEMU          QEMU binary (qemu-system-x86_64 from PATH)
 #   VM_A_KERNEL_OUT    kernel output with bzImage and lib/modules/<release>
-#                      (default: guix build of the package in the channel)
+#                      (default: guix build of the package in the channel,
+#                      with --cores=$KERNEL_BUILD_CORES or nproc)
 #   VM_A_INITRAMFS     ready initramfs (skips make-initramfs.sh)
 #   VM_A_TIMEOUT       seconds per boot (900)
 #   VM_A_CHECK_TIMEOUT per-tool timeout inside the guest (120)
@@ -13,7 +14,7 @@
 #   VM_A_WORKDIR       work directory, never removed (default: mktemp -d,
 #                      removed after a successful run, kept after a failure)
 #   VM_A_EXTRA_APPEND  extra kernel command line words
-#   VM_A_MEMORY / VM_A_SMP  guest memory in MiB (1024) and CPUs (2)
+#   VM_A_MEMORY / VM_A_SMP  guest memory in MiB (2048) and CPUs (2)
 # Result lines go to stdout, diagnostics to stderr. Exit 0 all checks passed,
 # 1 a check failed, timed out or the guest crashed, 2 usage or precondition.
 set -uo pipefail
@@ -22,6 +23,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 # shellcheck source=scripts/lib/kernel-release.sh
 . "$HERE/../lib/kernel-release.sh"
+# shellcheck source=scripts/lib/build-cores.sh
+. "$HERE/../lib/build-cores.sh"
 
 CHECKS=(kernel-release luks-ext4-nvme lsm-no-btf containers nested-kvm
   removable-fs usb-storage usb-net s2idle-resume hibernate-resume)
@@ -51,7 +54,7 @@ while (($# > 0)); do
   esac
 done
 check_timeout=${VM_A_CHECK_TIMEOUT:-120}
-for v in "$timeout_s" "$check_timeout" "${VM_A_MEMORY:-1024}" "${VM_A_SMP:-2}"; do
+for v in "$timeout_s" "$check_timeout" "${VM_A_MEMORY:-2048}" "${VM_A_SMP:-2}"; do
   [[ "$v" =~ ^[1-9][0-9]*$ ]] || precondition "not a positive integer: $v"
 done
 qemu=${VM_A_QEMU:-qemu-system-x86_64}
@@ -98,6 +101,7 @@ stop_qemu() {
 # Preconditions.
 [[ -r "$kvm" && -w "$kvm" ]] || precondition "KVM device $kvm is not readable and writable"
 if [[ -z "$kernel_out" ]]; then
+  export_build_cores || exit
   kernel_out=$(guix build -L "$REPO/channel" linux-thinkpad-p14s-gen1-amd | tail -n 1) ||
     precondition "guix build of linux-thinkpad-p14s-gen1-amd failed"
   [[ -n "$kernel_out" ]] || precondition "guix build printed no kernel output"
@@ -150,7 +154,7 @@ run_boot() {
   local n=$1 args deadline=$((SECONDS + timeout_s)) status
   : >"$workdir/serial-boot$n.log"
   args=(-enable-kvm -cpu host -machine q35 -nodefaults -no-reboot -display none
-    -m "${VM_A_MEMORY:-1024}" -smp "${VM_A_SMP:-2}" -rtc base=utc
+    -m "${VM_A_MEMORY:-2048}" -smp "${VM_A_SMP:-2}" -rtc base=utc
     -kernel "$kernel_out/bzImage" -initrd "$initramfs"
     -append "console=ttyS0 panic=-1 vmtest.boot=$n vmtest.release=$release vmtest.check_timeout=$check_timeout${VM_A_EXTRA_APPEND:+ $VM_A_EXTRA_APPEND}"
     -serial "file:$workdir/serial-boot$n.log"

@@ -150,16 +150,36 @@ chk_kernel_release() {
   fi
 }
 
+# nvme_dev SERIAL FALLBACK: set NVME_DEV to /dev/<ctrl>n1 of the controller with
+# that serial; without sys/class/nvme, to FALLBACK. Else set DETAIL, return 1.
+nvme_dev() {
+  if [ ! -d "$ROOT/sys/class/nvme" ]; then
+    NVME_DEV="$ROOT/dev/$2"
+    return 0
+  fi
+  for nd_c in "$ROOT"/sys/class/nvme/*; do
+    [ -r "$nd_c/serial" ] || continue
+    nd_s=$(oneline <"$nd_c/serial")
+    if [ "$nd_s" = "$1" ]; then
+      NVME_DEV="$ROOT/dev/${nd_c##*/}n1"
+      return 0
+    fi
+  done
+  DETAIL="no NVMe disk with serial $1"
+  return 1
+}
+
 luks_body() {
   try_mod nvme
   step "modprobe dm_crypt" modprobe dm_crypt || return 1
-  wait_for -e "$ROOT/dev/nvme0n1" || { DETAIL="/dev/nvme0n1 missing"; return 1; }
+  nvme_dev vmtest-data nvme0n1 || return 1
+  wait_for -e "$NVME_DEV" || { DETAIL="$NVME_DEV missing"; return 1; }
   write_key
   step "cryptsetup luksFormat" cryptsetup luksFormat --batch-mode --type luks2 \
     --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file "$TMP/key" \
-    "$ROOT/dev/nvme0n1" || return 1
+    "$NVME_DEV" || return 1
   step "cryptsetup open" cryptsetup open --key-file "$TMP/key" \
-    "$ROOT/dev/nvme0n1" vmtest-data || return 1
+    "$NVME_DEV" vmtest-data || return 1
   step "mkfs.ext4" mkfs.ext4 -q -F "$ROOT/dev/mapper/vmtest-data" || return 1
   mkdir -p "$ROOT/mnt/luks"
   step "mount ext4" mount -t ext4 "$ROOT/dev/mapper/vmtest-data" "$ROOT/mnt/luks" || return 1
@@ -313,7 +333,8 @@ chk_s2idle_resume() {
 open_swap() {
   try_mod nvme
   step "modprobe dm_crypt" modprobe dm_crypt || return 1
-  wait_for -e "$ROOT/dev/nvme1n1" || { DETAIL="/dev/nvme1n1 missing"; return 1; }
+  nvme_dev vmtest-swap nvme1n1 || return 1
+  wait_for -e "$NVME_DEV" || { DETAIL="$NVME_DEV missing"; return 1; }
   write_key
 }
 
@@ -321,9 +342,9 @@ prepare_swap() {
   open_swap || return 1
   step "cryptsetup luksFormat swap" cryptsetup luksFormat --batch-mode --type luks2 \
     --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file "$TMP/key" \
-    "$ROOT/dev/nvme1n1" || return 1
+    "$NVME_DEV" || return 1
   step "cryptsetup open swap" cryptsetup open --key-file "$TMP/key" \
-    "$ROOT/dev/nvme1n1" vmtest-swap || return 1
+    "$NVME_DEV" vmtest-swap || return 1
   step "mkswap" mkswap "$ROOT/dev/mapper/vmtest-swap" || return 1
   step "swapon" swapon "$ROOT/dev/mapper/vmtest-swap" || return 1
 }
@@ -366,7 +387,7 @@ boot2_resume() {
     return 0
   fi
   if ! step "cryptsetup open swap" cryptsetup open --key-file "$TMP/key" \
-    "$ROOT/dev/nvme1n1" vmtest-swap; then
+    "$NVME_DEV" vmtest-swap; then
     printf 'VMTEST FAIL hibernate-resume: %s\n' "$(printf '%s' "$DETAIL" | oneline)"
     return 0
   fi

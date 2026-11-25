@@ -71,8 +71,9 @@ and that `lib/modules/<release>` exists. `vm-a` and `vm-b` run with
 Build parallelism: this machine's guix-daemon runs with `--cores=2`, so a build
 is slow unless the client asks for more. Set `KERNEL_BUILD_CORES` (default
 `nproc`) for the scripts, or pass `GUIX_BUILD_OPTIONS=--cores=N` / `--cores=N`
-to `guix build` directly. The scripts that apply `KERNEL_BUILD_CORES` are being
-fixed; until then, pass `--cores=N` yourself.
+to `guix build` directly. `scripts/stages/build`, `scripts/update-linux.sh` and
+`scripts/vm/run-level-a.sh` add `--cores=$KERNEL_BUILD_CORES` to
+`GUIX_BUILD_OPTIONS` through `scripts/lib/build-cores.sh`.
 
 ## Initrd modules
 
