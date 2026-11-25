@@ -13,5 +13,8 @@ mount -t tmpfs tmpfs /tmp
 # The initramfs has no console node of its own; use the one devtmpfs provides.
 exec </dev/console >/dev/console 2>&1
 
+# CONFIG_MODPROBE_PATH points into /run/current-system, absent here.
+echo /sbin/modprobe >/proc/sys/kernel/modprobe
+
 sh /vmtest/guest-checks.sh
 poweroff -f

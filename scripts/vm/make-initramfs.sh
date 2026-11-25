@@ -93,6 +93,8 @@ for ver in "${versions[@]}"; do
       done
     done < <(find "$stage/lib/modules/$ver" -type f -name '*.ko*' -print0)
   fi
+  # The kernel output has no module database; build it on the staged copy only.
+  depmod -b "$stage" "$ver" >&2 || die "depmod failed for $ver"
 done
 
 # Closure and profile under their own absolute paths.

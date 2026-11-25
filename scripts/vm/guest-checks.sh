@@ -159,7 +159,8 @@ nvme_dev() {
   fi
   for nd_c in "$ROOT"/sys/class/nvme/*; do
     [ -r "$nd_c/serial" ] || continue
-    nd_s=$(oneline <"$nd_c/serial")
+    # the kernel pads serials with spaces
+    nd_s=$(oneline <"$nd_c/serial" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
     if [ "$nd_s" = "$1" ]; then
       NVME_DEV="$ROOT/dev/${nd_c##*/}n1"
       return 0
