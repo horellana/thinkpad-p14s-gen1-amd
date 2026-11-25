@@ -19,6 +19,5 @@ VMTEST PASS usb-storage
 [   5.000000] usb 1-1: new high-speed USB device
 VMTEST PASS usb-net
 [   5.000000] usb 1-1: new high-speed USB device
-VMTEST PASS s2idle-resume
 [   5.000000] usb 1-1: new high-speed USB device
 VMTEST HIBERNATE

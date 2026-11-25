@@ -13,7 +13,9 @@
 #    "FAIL <name>: unknown check";
 #  - early exit message contains "QEMU exited with status <N>";
 #  - boot 2 starts only after HIBERNATE was seen in boot 1 and QEMU exited;
-#    without HIBERNATE a DONE in boot 1 ends the run;
+#    without HIBERNATE a DONE in boot 1 ends the run; boot 3 (s2idle) follows
+#    boot 2 and is covered by vm-a-three-boot-runner.bats, here the stub's
+#    default healthy boot 3 supplies PASS s2idle-resume;
 #  - the generator is called as make-initramfs.sh --kernel-out <dir> --out <f>
 #    and <f> becomes -initrd;
 #  - QEMU gets an "-rtc" option.
@@ -141,14 +143,14 @@ qemu_dead() {
 }
 
 # T91
-@test "a healthy two-boot run prints ten PASS lines in order, exits 0 and starts boot 2 only after boot 1 ended" {
+@test "a healthy run prints ten PASS lines in order, exits 0 and starts each boot only after the previous one ended" {
   run_runner
   echo "stderr: $stderr"
   [[ "$status" -eq 0 ]]
   expect_all_pass
   local ev
   ev=$(command grep -E '^qemu-(start|end)' "$STUB_LOG" | awk '{printf "%s%s", sep, $1 " " $2; sep=" "}')
-  [[ "$ev" == "qemu-start 1 qemu-end 1 qemu-start 2 qemu-end 2" ]]
+  [[ "$ev" == "qemu-start 1 qemu-end 1 qemu-start 2 qemu-end 2 qemu-start 3 qemu-end 3" ]]
   command grep -qx 'qemu-initrd yes' "$STUB_LOG"
 }
 

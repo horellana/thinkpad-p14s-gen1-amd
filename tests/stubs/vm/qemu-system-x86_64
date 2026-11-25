@@ -2,10 +2,12 @@
 # Stub for qemu-system-x86_64 (level A runner tests). Never boots anything:
 # it records its argv and replays scripted serial output into the file named
 # by "-serial file:<path>". The boot number comes from "vmtest.boot=<N>" in
-# the -append string. Environment (N is 1 or 2):
+# the -append string. Environment (N is 1, 2 or 3):
 #   QSTUB_DIR           directory for records (default: dirname of STUB_LOG)
 #   QSTUB_SERIAL_<N>    file whose bytes are written to the serial file
-#                       (unset: the serial file is created empty)
+#                       (unset: the serial file is created empty, except in
+#                       boot 3, which defaults to a healthy s2idle boot:
+#                       SUSPEND, PASS s2idle-resume, DONE)
 #   QSTUB_MODE_<N>      normal (default): replay, exit 0
 #                       exit:<code>:      replay, exit <code>
 #                       hang:             replay, then sleep until killed
@@ -38,7 +40,13 @@ if [[ -n "$initrd" && -f "$initrd" ]]; then stub_log qemu-initrd yes; else stub_
 
 if [[ -n "$serial" ]]; then
   src_var=QSTUB_SERIAL_$boot
-  if [[ -n "${!src_var:-}" ]]; then cat "${!src_var}" >"$serial"; else : >"$serial"; fi
+  if [[ -n "${!src_var:-}" ]]; then
+    cat "${!src_var}" >"$serial"
+  elif ((boot == 3)); then
+    printf 'VMTEST SUSPEND\nVMTEST PASS s2idle-resume\nVMTEST DONE\n' >"$serial"
+  else
+    : >"$serial"
+  fi
 fi
 
 mode_var=QSTUB_MODE_$boot

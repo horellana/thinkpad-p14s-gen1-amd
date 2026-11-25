@@ -8,5 +8,4 @@ VMTEST PASS containers
 VMTEST PASS nested-kvm
 VMTEST PASS removable-fs
 VMTEST PASS usb-storage
-VMTEST PASS s2idle-resume
 VMTEST HIBERNATE

@@ -10,8 +10,8 @@
 #    dev/kvm; the swap mapping is named vmtest-swap;
 #  - USB driver binding is read from sys/bus/usb/drivers/<driver>/<iface>
 #    (entries whose name contains ":" are interfaces);
-#  - s2idle: read sys/power/mem_sleep, write "s2idle" to it, then run
-#    `rtcwake -m freeze ...` (rtcwake arms the RTC and writes the state);
+#  - s2idle runs in boot 3 only (vm-a-three-boot-guest.bats); boot 1 runs
+#    the first eight checks and then the hibernation flow;
 #  - hibernation: write "disk" to sys/power/state; boot 2 writes the maj:min
 #    found in sys/class/block/dm-0/dev (or sys/block/dm-0/dev) to
 #    sys/power/resume;
@@ -25,7 +25,7 @@
 bats_require_minimum_version 1.5.0
 
 CHECKS=(kernel-release luks-ext4-nvme lsm-no-btf containers nested-kvm
-  removable-fs usb-storage usb-net s2idle-resume)
+  removable-fs usb-storage usb-net)
 RELEASE=7.3.6-p14s-gen1-amd
 
 setup() {
@@ -132,7 +132,7 @@ assert_boot1() {
 }
 
 # T80
-@test "healthy guest on boot 1 reports nine PASS lines in order, HIBERNATE, PASS hibernate-resume and DONE" {
+@test "healthy guest on boot 1 reports eight PASS lines in order, HIBERNATE, PASS hibernate-resume and DONE" {
   run_guest
   echo "stderr: $stderr"
   assert_boot1
@@ -152,7 +152,7 @@ assert_boot1() {
   [[ "${lines[0]}" == "VMTEST PASS kernel-release" ]]
   [[ "${lines[1]}" =~ ^VMTEST\ FAIL\ luks-ext4-nvme:\ .*dm[-_]crypt ]]
   local i=2 c
-  for c in lsm-no-btf containers nested-kvm removable-fs usb-storage usb-net s2idle-resume; do
+  for c in lsm-no-btf containers nested-kvm removable-fs usb-storage usb-net; do
     [[ "${lines[i]}" == "VMTEST PASS $c" ]] || { echo "line $i: want PASS $c, got [${lines[i]}]"; false; }
     i=$((i + 1))
   done
@@ -310,10 +310,10 @@ assert_boot1() {
   assert_protocol
   mapfile -t lines <<<"$output"
   local n=${#lines[@]}
-  [[ "$n" -eq 12 ]]
-  [[ "${lines[9]}" == "VMTEST HIBERNATE" ]]
-  [[ "${lines[10]}" == "VMTEST FAIL hibernate-resume: "?* ]]
-  [[ "${lines[11]}" == "VMTEST DONE" ]]
+  [[ "$n" -eq 11 ]]
+  [[ "${lines[8]}" == "VMTEST HIBERNATE" ]]
+  [[ "${lines[9]}" == "VMTEST FAIL hibernate-resume: "?* ]]
+  [[ "${lines[10]}" == "VMTEST DONE" ]]
 }
 
 # T87
@@ -327,31 +327,7 @@ assert_boot1() {
   ! command grep -qE '^(mkfs\.|unshare|nft|ip|rtcwake|mkisofs)' "$GSTUB_LOG"
 }
 
-# T88
-@test "s2idle selects mem_sleep s2idle and runs rtcwake in freeze mode after the selection" {
-  export GSTUB_RTCWAKE_SNAPSHOT="$R/sys/power/mem_sleep"
-  run_guest
-  echo "stderr: $stderr"
-  assert_boot1
-  command grep -qE '^rtcwake .*-m freeze' "$GSTUB_LOG"
-  [[ "$(cat "$GSTUB_DIR/rtcwake.snapshot")" == s2idle ]]
-  [[ "$(cat "$R/sys/power/mem_sleep")" == s2idle ]]
-}
-
-@test "a failing rtcwake fails s2idle-resume with the tool message" {
-  export GSTUB_RTCWAKE_MODE=fail GSTUB_RTCWAKE_MSG='rtcwake-boom'
-  run_guest
-  assert_boot1 s2idle-resume
-  [[ "$detail" == *rtcwake-boom* ]]
-}
-
-@test "a kernel without s2idle in mem_sleep fails s2idle-resume naming s2idle without suspending" {
-  printf 'deep\n' >"$R/sys/power/mem_sleep"
-  run_guest
-  assert_boot1 s2idle-resume
-  [[ "$detail" == *s2idle* ]]
-  ! command grep -q '^rtcwake' "$GSTUB_LOG"
-}
+# T88: moved to boot 3, see vm-a-three-boot-guest.bats
 
 # T89
 @test "guest-checks.sh is a POSIX sh script that shellcheck -s sh accepts" {

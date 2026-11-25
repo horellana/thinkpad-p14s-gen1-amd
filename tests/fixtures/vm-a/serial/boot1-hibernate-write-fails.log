@@ -9,7 +9,6 @@ VMTEST PASS nested-kvm
 VMTEST PASS removable-fs
 VMTEST PASS usb-storage
 VMTEST PASS usb-net
-VMTEST PASS s2idle-resume
 VMTEST HIBERNATE
 VMTEST FAIL hibernate-resume: write to /sys/power/state failed
 VMTEST DONE
