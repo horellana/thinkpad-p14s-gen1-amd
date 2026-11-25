@@ -69,12 +69,13 @@ channel/                 only Guile modules and their aux files (what guix pull 
   thinkpad-p14s-gen1-amd/packages/aux-files/      defconfig, required-options.txt,
                                                   check-required-options.sh
 scripts/                 update-linux.sh, regenerate-defconfig.sh, smoke-check.sh,
-                         firmware-allowlist.txt
-keys/                    pinned kernel.org signing keys (kernel-org.gpg)
+                         verify.sh (stages/), vm/ (VM tests), firmware-allowlist.txt
+keys/                    pinned kernel.org signing keys (kernel-org.gpg) and
+                         signatures/ (verified linux-<version>.tar.sign per version)
 keep-modules.list        modules kept regardless of what modprobed-db saw
 trim.config              =y cuts applied when regenerating the defconfig
 manifest.scm             tools for tests (manifest-kernel.scm may add the slow-test tools)
-tests/                   bats: unit/, integration/, stubs/, fixtures/, helpers/
+tests/                   bats: unit/, integration/, vm/, stubs/, fixtures/, helpers/
 docs/                    install, measurement, modprobed-db, manual-checks, results/
 openspec/                specs, design and tasks of the change
 ```
@@ -82,17 +83,41 @@ openspec/                specs, design and tasks of the change
 ## Updating the kernel
 
 Only with `scripts/update-linux.sh`. It reads kernel.org's `latest_stable`,
-verifies the PGP signature against `keys/`, rewrites the version and hash, and
-builds. Never edit `%linux-version` or `%linux-hash` by hand.
+verifies the PGP signature against `keys/` (keeping it in `keys/signatures/`),
+rewrites the version and hash, and builds. Never edit `%linux-version` or `%linux-hash` by hand.
 
 ## Regenerating the defconfig
 
 `scripts/regenerate-defconfig.sh --modules <modprobed-db file> --source <kernel tree>`.
 See `docs/modprobed-db.md`.
 
+## Initrd modules
+
+The package declares its own initrd module list instead of inheriting
+linux-libre's: `nvme dm-crypt xhci_pci usbhid hid-generic` for the laptop boot
+and `virtio_pci virtio_blk virtio_net virtio_console 9pnet_virtio 9p cirrus-qemu`
+for VMs, so a default Guix `operating-system` and Guix test VMs build with it.
+
 ## Verification
 
+- Everything in order: `scripts/verify.sh [--from STAGE] [--to STAGE]`. Stages:
+  `unit integration slow build post-build system-build vm-a vm-b`; it stops at
+  the first failure and writes timings to `docs/results/verify-*.tsv`. Starting
+  after `build` needs `VERIFY_KERNEL_OUT` (or an already built kernel).
 - Automated: bats tests, see `CLAUDE.md` for the commands.
-- After booting the kernel: `scripts/smoke-check.sh`.
-- Manual (dock, suspend, rollback): `docs/manual-checks.md`.
+- VM tests (`tests/vm`, tags `vm`, `level-a`, `level-b`): boot the built kernel
+  under QEMU/KVM (level A) and as a Guix System with Docker (level B):
+  `VM_KERNEL_OUT=<kernel output> guix shell -m manifest.scm -- bats -r tests/vm --filter-tags vm,level-a`.
+  They skip without `VM_KERNEL_OUT` or `/dev/kvm`; `VM_TESTS_REQUIRED=1` turns
+  the skip into a failure. Level A takes `VM_A_*` overrides, see
+  `scripts/vm/run-level-a.sh`.
+- Build cores: this machine's guix-daemon runs with `--cores=2`. Set
+  `KERNEL_BUILD_CORES` (default `nproc`; also `GUIX_BUILD_OPTIONS=--cores=N`)
+  to build faster. The scripts that apply it are being fixed; until then pass
+  `--cores=N` to `guix build` yourself.
+- After booting the kernel: `sudo -v`, then `SMOKE_DOCKER_IMAGE=<local image>
+  scripts/smoke-check.sh`. The check uses `sudo -n dmesg`, and without a fresh
+  sudo timestamp it reports "a password is required". The image must already be
+  loaded locally (it is never pulled).
+- Manual (hardware the VMs cannot cover): `docs/manual-checks.md`.
 - Performance claims: only through `docs/measurement.md`; results in `docs/results/`.

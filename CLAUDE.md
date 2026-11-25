@@ -13,8 +13,10 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
   - `channel/thinkpad-p14s-gen1-amd/packages/aux-files/`: defconfig,
     `required-options.txt`, `check-required-options.sh`.
 - `scripts/`: `update-linux.sh`, `regenerate-defconfig.sh`, `smoke-check.sh`,
+  `verify.sh` (with `stages/`), `vm/` (level A and B VM tests),
   `firmware-allowlist.txt`.
-- `keys/` (kernel.org keyring), `keep-modules.list`, `trim.config`,
+- `keys/` (kernel.org keyring; `keys/signatures/` holds the verified
+  `linux-<version>.tar.sign` per version), `keep-modules.list`, `trim.config`,
   `manifest.scm`, `tests/`, `docs/`, `openspec/`.
 - No nonguix imports anywhere in `channel/`.
 
@@ -33,15 +35,59 @@ Tools come from `manifest.scm` (bats, shellcheck, ...).
   `guix build -S -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd` prints a
   usable tarball path.
 
+- VM (`tests/vm`, tags `vm`, `level-a`, `level-b`): boots the built kernel under
+  QEMU/KVM. Level A is a minimal initramfs with ten guest checks (LUKS on
+  NVMe, LSM, containers, nested KVM, USB storage/net, s2idle and hibernate
+  resume, ...); level B boots a Guix System with the kernel and runs Docker from
+  a local image. Needs `/dev/kvm` and a built kernel:
+  `VM_KERNEL_OUT=$(guix build -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd) guix shell -m manifest.scm -- bats -r tests/vm --filter-tags vm,level-a`
+  (or `vm,level-b`). Without `VM_KERNEL_OUT` (directory with `bzImage`) or KVM
+  the tests skip; `VM_TESTS_REQUIRED=1` makes that a failure. Level A also reads
+  `VM_A_*` overrides (`VM_A_TIMEOUT`, `VM_A_CHECK_TIMEOUT`, `VM_A_MEMORY`,
+  `VM_A_SMP`, `VM_A_KVM_DEVICE`, `VM_A_WORKDIR`, `VM_A_EXTRA_APPEND`,
+  `VM_A_QEMU`, `VM_A_INITRAMFS`); see the header of
+  `scripts/vm/run-level-a.sh`.
+
 Any `guix ... -L` must use an absolute path (`-L "$PWD/channel"` from the repo
 root): linux.scm's `local-file`s resolve against the load path, so a relative
 `-L channel` fails with `canonicalize-path: No such file or directory`.
 
 Do not run the S1 and S3 slow tests at the same time.
 
+## Full verification
+
+`scripts/verify.sh [--from STAGE] [--to STAGE]` runs the stages `unit`,
+`integration`, `slow`, `build`, `post-build`, `system-build`, `vm-a`, `vm-b` in
+that order (the executables are in `scripts/stages/`) and stops at the first
+failure. Each run writes per-stage status and seconds to
+`docs/results/verify-<UTC timestamp>.tsv`. `build` sets `VERIFY_KERNEL_OUT` to
+the kernel output; starting after `build` (for example `--from post-build`)
+takes it from the environment or from the already built package, and fails if
+the kernel is not built. `post-build` checks the source tarball against
+`keys/signatures/linux-<version>.tar.sign` and `keys/kernel-org.gpg` (offline)
+and that `lib/modules/<release>` exists. `vm-a` and `vm-b` run with
+`VM_TESTS_REQUIRED=1`. The build and VM stages take hours the first time.
+
+Build parallelism: this machine's guix-daemon runs with `--cores=2`, so a build
+is slow unless the client asks for more. Set `KERNEL_BUILD_CORES` (default
+`nproc`) for the scripts, or pass `GUIX_BUILD_OPTIONS=--cores=N` / `--cores=N`
+to `guix build` directly. The scripts that apply `KERNEL_BUILD_CORES` are being
+fixed; until then, pass `--cores=N` yourself.
+
+## Initrd modules
+
+The package declares its own initrd module list (property
+`base-initrd-modules`, in `linux.scm`) instead of inheriting linux-libre's:
+`nvme dm-crypt xhci_pci usbhid hid-generic` for the laptop boot, and
+`virtio_pci virtio_blk virtio_net virtio_console 9pnet_virtio 9p cirrus-qemu`
+for VMs. A default Guix `operating-system` and Guix test VMs therefore build
+with this kernel. Every name is also in `keep-modules.list`.
+
 ## Updating the kernel
 
 Only with `scripts/update-linux.sh` (`--no-build` skips the validation build).
+It also stores the verified `linux-<version>.tar.sign` in `keys/signatures/`,
+which `post-build` uses.
 Never edit `%linux-version` or `%linux-hash` in `linux.scm` by hand. The script
 does not commit or push.
 

@@ -1,16 +1,47 @@
 # Manual checks
 
-Checks that `scripts/smoke-check.sh` cannot automate. Run them on the machine
-booted with `linux-thinkpad-p14s-gen1-amd`, after the smoke check passes
-(`scripts/smoke-check.sh` exits 0). Mark each item with the date and the kernel
+Only what the VM tests cannot cover: real hardware and the boot loader. Run
+them on the machine booted with `linux-thinkpad-p14s-gen1-amd`, after the smoke
+check passes (`sudo -v`, then `SMOKE_DOCKER_IMAGE=<local image>
+scripts/smoke-check.sh` exits 0). Mark each item with the date and the kernel
 (`uname -r`) in the results.
 
-## M10. USB dock (RTL8153 Ethernet and ASM1153 disk)
+## Covered by the VM tests instead
 
-Dock: hub `0a05:7211`, RTL8153 (`r8152`), ASM1153 (`uas`), webcam, HID
-receivers. Connect the dock after boot, then:
+These are no longer manual. They run in `tests/vm` (`scripts/verify.sh` stages
+`vm-a` and `vm-b`):
 
-Ethernet:
+- USB storage and UAS: level A `usb-storage` (and `removable-fs`).
+- Hibernation mechanics (write the image, resume): level A `hibernate-resume`.
+- The LUKS-on-NVMe boot path: level A `luks-ext4-nvme`.
+- Containers: level A `containers`, and level B (Docker runs a container from a
+  local image on a Guix System).
+
+## Hardware only
+
+The VMs do not exercise these drivers or devices; check them by hand on the
+laptop: amdgpu display, iwlwifi, r8169, btusb, thinkpad_acpi, uvcvideo,
+firmware loading, acpi-cpufreq, r8152 dock Ethernet, real s2idle with amdgpu
+resume, power behaviour, and rollback. The checks below cover them; items the
+smoke check already reports (module loaded, firmware messages) are not repeated.
+
+- [ ] Display: amdgpu drives the internal panel and an external monitor on the
+  dock, with no corruption.
+- [ ] Wi-Fi (iwlwifi) connects; Bluetooth (btusb) lists an adapter in
+  `bluetoothctl list`.
+- [ ] Onboard Ethernet (r8169) has link when a cable is connected.
+- [ ] thinkpad_acpi: brightness, volume and mic-mute keys work; the webcam
+  (uvcvideo) opens.
+- [ ] acpi-cpufreq: `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver`
+  names it, and frequencies change under load.
+- [ ] No unexpected firmware load failures in `sudo dmesg`.
+- [ ] Power: on battery, no unusual drain or heat over a short idle period.
+
+## M10. USB dock Ethernet (RTL8153)
+
+Dock: hub `0a05:7211`, RTL8153 (`r8152`), webcam, HID receivers. The ASM1153
+disk (`uas`) is covered by the level A `usb-storage` check. Connect the dock
+after boot, then:
 
 - [ ] `lsusb` lists the RTL8153; `lsmod` (or `modules.builtin`) shows `r8152`
   (or `cdc_ether`) bound to it.
@@ -18,23 +49,16 @@ Ethernet:
   connected.
 - [ ] `ping -c 5 <gateway>` and `ping -c 5 1.1.1.1` report 0% loss.
 
-ASM1153 disk:
-
-- [ ] `lsusb -t` shows the bridge with driver `uas` (not `usb-storage`) and
-  `lsblk` shows the disk.
-- [ ] Mount a scratch filesystem on it, write a file (e.g. 256 MiB from
-  `/dev/urandom`), `sync`, unmount, mount again, and `sha256sum` before and
-  after is identical.
-- [ ] No I/O or `uas` errors in `sudo dmesg` during the test.
-
 Pass: every item holds. Fail: any item does not; record the `dmesg` lines and
 add the missing module to `keep-modules.list` if it is a module.
 
 ## M11. s2idle suspend and resume, three times
 
-Only `s2idle` exists on this machine (`cat /sys/power/mem_sleep`). Hibernation
-is not applicable until the system is configured with `resume=`; it is a
-separate change.
+Only `s2idle` exists on this machine (`cat /sys/power/mem_sleep`). The VM
+checks cover s2idle and hibernation mechanics in a guest; this check covers the
+real hardware (amdgpu, iwlwifi, r8169). Hibernation on the laptop is not
+applicable until the system is configured with `resume=`; it is a separate
+change.
 
 Repeat 3 times (use your usual suspend trigger, e.g. closing
 the lid or the swayidle timeout):
@@ -49,7 +73,7 @@ the lid or the swayidle timeout):
 
 Pass: all items on all 3 cycles. A failure on any cycle fails the check.
 
-Hibernation: N/A for now. When `resume=` is configured, add
+Hibernation on the laptop: N/A for now. When `resume=` is configured, add
 `echo disk > /sys/power/state` as a check with the same shape (resumes, display,
 Wi-Fi, Ethernet, no errors).
 

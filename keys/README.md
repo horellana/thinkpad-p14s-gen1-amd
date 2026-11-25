@@ -1,8 +1,13 @@
 # kernel.org signing keys
 
-`kernel-org.gpg` is a binary OpenPGP keyring used by `scripts/update-linux.sh`
-(via `gpgv --keyring`) to verify `linux-<version>.tar.sign`, which signs the
-uncompressed `.tar`. The script never consults the user's own keyring.
+`kernel-org.gpg` is a binary OpenPGP keyring used (via `gpgv --keyring`) by
+`scripts/update-linux.sh` and by the `post-build` stage of `scripts/verify.sh`
+to verify `linux-<version>.tar.sign`, which signs the uncompressed `.tar`.
+Neither consults the user's own keyring.
+
+`signatures/linux-<version>.tar.sign` is the verified kernel.org signature for
+each packaged version. `update-linux.sh` writes it together with the new version
+and hash; `post-build` checks the package source against it offline.
 
 | Developer | Fingerprint |
 |---|---|

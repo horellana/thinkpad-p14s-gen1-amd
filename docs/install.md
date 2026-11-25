@@ -79,7 +79,9 @@ guix system build -L <repo>/channel /path/to/config-copy.scm
 ```
 
 This builds the kernel and the initrd; a module missing from the trimmed kernel
-shows up here, not at boot. The kernel build takes hours the first time.
+shows up here, not at boot. The kernel build takes hours the first time. This machine's guix-daemon runs
+with `--cores=2`; add `--cores=N` (or set `GUIX_BUILD_OPTIONS=--cores=N`) to use
+more.
 
 ## 4. Change `/etc/config.scm`
 
@@ -106,7 +108,16 @@ Then:
 sudo guix time-machine -C channels.lock -- system reconfigure /etc/config.scm
 ```
 
-Reboot, run `scripts/smoke-check.sh` and `docs/manual-checks.md`.
+Reboot, then run the smoke check and `docs/manual-checks.md`:
+
+```sh
+sudo -v                                  # the check runs `sudo -n dmesg`
+SMOKE_DOCKER_IMAGE=<local image> scripts/smoke-check.sh
+```
+
+Run `sudo -v` first: without a valid sudo timestamp the check reports "a
+password is required". `SMOKE_DOCKER_IMAGE` must name an image already loaded
+locally (`docker load`); the check runs it with `--pull=never`.
 
 ## 5. Rollback
 
