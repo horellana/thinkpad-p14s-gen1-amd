@@ -38,14 +38,16 @@ Tools come from `manifest.scm` (bats, shellcheck, ...).
 - VM (`tests/vm`, tags `vm`, `level-a`, `level-b`): boots the built kernel under
   QEMU/KVM. Level A is a minimal initramfs with ten guest checks (LUKS on
   NVMe, LSM, containers, nested KVM, USB storage/net, s2idle and hibernate
-  resume, ...); level B boots a Guix System with the kernel and runs Docker from
+  resume, ...) over three boots: boot 1 runs eight checks and hibernates, boot 2
+  resumes, boot 3 suspends to s2idle (the runner wakes it through a QEMU monitor
+  fifo after `VM_A_WAKE_DELAY` seconds if the RTC alarm does not); level B boots a Guix System with the kernel and runs Docker from
   a local image. Needs `/dev/kvm` and a built kernel:
   `VM_KERNEL_OUT=$(guix build -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd) guix shell -m manifest.scm -- bats -r tests/vm --filter-tags vm,level-a`
   (or `vm,level-b`). Without `VM_KERNEL_OUT` (directory with `bzImage`) or KVM
   the tests skip; `VM_TESTS_REQUIRED=1` makes that a failure. Level A also reads
   `VM_A_*` overrides (`VM_A_TIMEOUT`, `VM_A_CHECK_TIMEOUT`, `VM_A_MEMORY`,
   `VM_A_SMP`, `VM_A_KVM_DEVICE`, `VM_A_WORKDIR`, `VM_A_EXTRA_APPEND`,
-  `VM_A_QEMU`, `VM_A_INITRAMFS`); see the header of
+  `VM_A_QEMU`, `VM_A_INITRAMFS`, `VM_A_WAKE_DELAY`); see the header of
   `scripts/vm/run-level-a.sh`.
 
 Any `guix ... -L` must use an absolute path (`-L "$PWD/channel"` from the repo
