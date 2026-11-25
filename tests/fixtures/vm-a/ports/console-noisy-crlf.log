@@ -1,0 +1,8 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+[    1.103201] xhci_hcd 0000:00:03.0: xHCI Host Controller
+
+random console noise without marker
+[    3.100000] note: VMTEST PASS bogus-decoy was printed mid-line
+VMTEST FAIL containers: printed on the console, not on the result port
+VMTEST PASS bogus-console-only
+[   14.200000] PM: hibernation: hibernation entry

@@ -1,0 +1,11 @@
+[    0.000000] Linux version 7.3.6-p14s-gen1-amd (guix) #1 SMP
+VMTEST PASS kernel-release
+VMTEST PASS luks-ext4-nvme
+VMTEST PASS lsm-no-btf
+VMTEST PASS containers
+VMTEST PASS nested-kvm
+VMTEST PASS removable-fs
+VMTEST PASS usb-[    3.070000] sd 1:0:0:0: [sdb] Attached SCSI removable disk
+storage
+VMTEST PASS usb-net
+[   14.200000] PM: hibernation: hibernation entry
