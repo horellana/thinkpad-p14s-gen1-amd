@@ -169,9 +169,13 @@ store output.
   `keys/signatures/`, so the post-build signature check is offline and auditable.
 - The `slow` stage gets the kernel source from `guix build -S` when
   `KERNEL_SOURCE_TARBALL` is unset (hash-checked; downloads only if absent).
-- Level A wakes from s2idle with an RTC wakealarm inside the guest
-  (`rtcwake -m freeze`), which exercises s2idle itself; the QEMU monitor's
-  `system_wakeup` likely only wakes S3.
+- Level A s2idle runs in its own third boot (user decision after the first
+  real run, 2026-11-25): under QEMU/KVM the RTC wakealarm did not wake the guest
+  from s2idle, the guest stayed suspended and blocked the hibernation check.
+  Boot 3 runs only `s2idle-resume`; the guest arms the RTC alarm, prints
+  `VMTEST SUSPEND` and freezes; the host then tries `system_wakeup` and, if no
+  result follows, the ACPI power button (`system_powerdown`) through the QEMU
+  monitor. A hang now fails only that check.
 
 ## Risks / Trade-offs
 

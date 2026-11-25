@@ -414,3 +414,36 @@ part edit merged S1/S2/S3 files; each slice still owns only its listed files.
 | SJ2 | T133, T134 | `tests/unit/{vm-a-real-repo,lint-vm}.bats` |
 
 Run at most one `vm` or slow suite at a time (shared lock).
+
+
+## Part 2 amendment — s2idle in a third boot (2026-11-25)
+
+First real run: with the module index fixed, checks 1–8 pass; the guest enters
+s2idle and the RTC alarm never wakes it, so boot 1 times out and hibernation is
+never reached. User decision: move s2idle to its own boot.
+
+Interface changes (supersede G and I where they conflict):
+- Boot 1 runs kernel-release … usb-net (8 checks), then the hibernation flow
+  (`VMTEST HIBERNATE`, write `disk`). Boot 2 unchanged (resume or FAIL
+  hibernate-resume, DONE).
+- Boot 3 (`vmtest.boot=3`) runs only s2idle-resume: `mem_sleep`=s2idle, arm the
+  RTC alarm (`rtcwake -m no`), print `VMTEST SUSPEND`, write `freeze`; after it
+  returns print `VMTEST PASS s2idle-resume` (or FAIL with the write error), DONE.
+  New serial line `VMTEST SUSPEND` joins the protocol regex.
+- Runner: QEMU gets `-monitor pipe:<workdir>/monitor` (fifos monitor.in/out) in
+  every boot. Boot 3 starts after boot 2 regardless of the hibernation result.
+  On `VMTEST SUSPEND` it waits `VM_A_WAKE_DELAY` (default 10 s); if no result,
+  sends `system_wakeup`; after another delay, `system_powerdown`; it reports the
+  wake source that preceded the result on stderr. Boot 3 timeout or crash fails
+  only s2idle-resume. Final output order unchanged (10 lines, fixed check order).
+
+New/changed cases: T88b guest boot 3 (only s2idle, SUSPEND before freeze, RTC
+armed, PASS after the write returns, write failure FAIL); T88c boot 1 no longer
+runs s2idle and prints HIBERNATE after usb-net; T103 (reinstated) runner sends
+system_wakeup then system_powerdown after SUSPEND with no result, and none when
+the result arrives first; T91b healthy three-boot flow → 10 PASS, exit 0;
+T99b boot 3 hang fails only s2idle-resume, the other 9 keep their results;
+T90b monitor fifo argv present in all boots. Existing tests asserting the old
+two-boot s2idle placement (T80, T88, T91, T96/T97/T99 where they count boots)
+need updating by their author; the permission system blocks edits to existing
+test files, so the author delivers those changes as a patch for the user.
