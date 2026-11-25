@@ -447,3 +447,53 @@ T90b monitor fifo argv present in all boots. Existing tests asserting the old
 two-boot s2idle placement (T80, T88, T91, T96/T97/T99 where they count boots)
 need updating by their author; the permission system blocks edits to existing
 test files, so the author delivers those changes as a patch for the user.
+
+## Part 2 amendment 2: result port on ttyS1, USB disks settled before hibernation
+
+Found by the first real three-boot run (2026-11-25):
+1. Kernel printk on ttyS0 split a protocol line (`VMTEST PASS usb-[ 3.07] sd ...`
+   / `storage`), so usb-storage was reported "no result" although it passed.
+2. Boot 1 hibernation hung after "Freezing remaining freezable tasks" while the
+   usb-storage disk was still being probed (default `delay_use=1`, "deferred
+   probe pending"). With `usb-storage.delay_use=0` a diagnostic run gave 10/10.
+Observed, not fixed: in boot 3 neither the RTC alarm nor `system_wakeup` wakes
+the s2idle guest; `system_powerdown` (ACPI power button) does, and the guest
+then reports PASS s2idle-resume.
+
+Decisions: guest protocol lines go to ttyS1 (`results-bootN.log`); ttyS0
+(`serial-bootN.log`) keeps the kernel console. The runner parses only the
+results file and, on a timeout or early exit, prints both the console tail and
+the boot's results file. The runner always adds `usb-storage.delay_use=0`
+before `VM_A_EXTRA_APPEND`. Before HIBERNATE, boot 1 waits (bounded by
+`vmtest.check_timeout`) for a block device under the uas-bound and the
+usb-storage-bound interface; on timeout it prints `FAIL hibernate-resume`
+naming the missing driver(s), does not hibernate, and prints DONE.
+
+| ID | Case | Level | Prio |
+|---|---|---|---|
+| T140 | Every boot gets `-serial file:serial-bootN.log` then `-serial file:results-bootN.log`; `-append` has `console=ttyS0` and no ttyS1 | unit | must |
+| T141 | `-append` of all boots contains `usb-storage.delay_use=0`, also with `VM_A_EXTRA_APPEND` | unit | must |
+| T142 | `VM_A_EXTRA_APPEND` words come after `usb-storage.delay_use=0` | unit | should |
+| T143 | Regression: split line on the console, clean results file: 10 PASS, exit 0 | unit | must |
+| T144 | Clean PASS lines only on the console, empty results file: boot 1 fails as early exit, no boot 2, checks "no result" | unit | must |
+| T145 | SUSPEND only on the console: no monitor command | unit | should |
+| T146 | A kept workdir contains `results-boot1.log`; timeout/exit diagnostics print the results file under its own heading | unit | should |
+| T147 | `/init` runs guest-checks with stdout to `/dev/ttyS1`, stderr on the console | unit (static) | must |
+| T148 | Defconfig has `SERIAL_8250=y` and `SERIAL_8250_RUNTIME_UARTS` >= 2 | unit (static) | should |
+| T149 | usb-storage disk missing, `check_timeout=2`: eight checks, one FAIL hibernate-resume naming usb-storage, DONE, no HIBERNATE, state not written, bounded time | unit | must |
+| T150 | uas disk missing: detail names uas only | unit | must |
+| T151 | Both missing: detail names both | unit | should |
+| T152 | A disk not under a usb-storage-bound interface does not count | unit | should |
+| T153 | usb-storage disk appears after ~1 s: HIBERNATE, PASS, DONE | unit | should |
+| T154 | Boots 2 and 3 do not wait for USB disks | unit | should |
+| T155 | T149 under busybox ash | unit | should |
+| T156 | Real VM: "the real kernel passes all ten level A checks" passes | VM | must |
+| T157 | Real VM: every non-empty line of `results-boot{1,2,3}.log` starts with `VMTEST `; `serial-boot1.log` has kernel lines | VM | should |
+
+Existing files that change (applied by the user as a patch): both QEMU stubs
+(results go to the second `-serial`, new `QSTUB_CONSOLE_<N>` to the first),
+`vm-a-runner.bats` and `vm-a-three-boot-runner.bats` (`norm()`, console
+fixtures for noise/panic/crash), `vm-a-guest.bats` and
+`vm-a-three-boot-guest.bats` (`make_root` creates the USB disks).
+Untested: whether `delay_use=0` changes kernel behaviour (only T156 shows it),
+a missing ttyS1 inside the guest (T148 + T156), waking s2idle by RTC.
