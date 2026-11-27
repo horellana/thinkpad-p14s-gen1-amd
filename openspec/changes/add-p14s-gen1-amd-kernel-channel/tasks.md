@@ -48,7 +48,7 @@
 - [x] 7.2 Implement the level A VM test (initramfs generator, QEMU runner, in-guest checks) with tests for the harness logic (result parsing, timeout, missing-driver FAIL) that run without a built kernel; verify the harness tests fail first and pass afterwards
 - [x] 7.3 Implement the level B Guix system test (marionette) with the offline Docker image; verify it evaluates (`guix build -d`) without a built kernel
 - [x] 7.4 Implement `scripts/verify.sh` (D12) with tests for stage order, stop on failure, `--from/--to` and timing records using stubbed stages; verify they fail first and pass afterwards
-- [ ] 7.5 Run `scripts/verify.sh` end to end on this machine (includes the timed kernel build); verify every stage passes and the build time is recorded in `docs/results/`
+- [x] 7.5 Run `scripts/verify.sh` end to end on this machine (includes the timed kernel build); verify every stage passes and the build time is recorded in `docs/results/`
 - [ ] 7.6 Update `CLAUDE.md`, `README.md` and `docs/manual-checks.md` so manual checks only list what the VMs cannot cover; verify each documented command runs
 
 ## Workflow follow-up

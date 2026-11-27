@@ -29,3 +29,16 @@ wall-clock seconds from `date +%s` before and after. Kernel `make` ran with
 - Single run (N=1): not a median of the protocol's N=3, and the machine was not
   idle. Within the 3 h limit with a wide margin; task 4.3 measures the trimmed
   configuration.
+
+## Full pipeline run — 2026-11-27 (task 7.5)
+
+`scripts/verify.sh` at commit bcabe47 passed all eight stages
+(`verify-20261127T211756Z.tsv`). Its `build` row (3 s) is a store cache hit, not
+a build time: HEAD evaluates to the same derivation and output as Run 1 above
+(`vyqhqy3v…-linux-thinkpad-p14s-gen1-amd-7.3.6.drv` →
+`jvf44543…-linux-thinkpad-p14s-gen1-amd-7.3.6`), so Run 1's 47.2 min is the
+build time for this kernel. Likewise `vm-b` (15 s) reused the existing
+successful output of the level B test derivation for these exact inputs
+(`qrj46s8y…-level-b-test`, 4 expected passes in `level-b.log`), not a fresh
+boot. `verify-20261125T*.tsv` are the two earlier runs that stopped at `vm-a`
+before the ttyS1 result port and USB settle fix (7e74097).
