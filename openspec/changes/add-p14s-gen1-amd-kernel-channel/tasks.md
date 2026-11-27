@@ -31,7 +31,7 @@
 
 - [x] 5.1 Pin under `keys/` the OpenPGP keys of the kernel.org developers who sign stable releases and document their fingerprints; verify `gpg --verify` accepts the 7.3.6 signature with that keyring
 - [x] 5.2 Implement `scripts/update-linux.sh` (D9) with tests for: already up to date (no changes, exit 0), new patch release, series jump (lists new symbols), invalid signature (non-zero exit, repo unchanged), network timeout (non-zero exit, repo unchanged) and `--no-build`; verify the tests fail first and pass afterwards
-- [ ] 5.3 Run the real script against kernel.org; verify it leaves the package at `latest_stable` and the default build finishes and reports its time
+- [x] 5.3 Run the real script against kernel.org; verify it leaves the package at `latest_stable` and the default build finishes and reports its time
 
 ## 6. System integration and hardware verification
 
