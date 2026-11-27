@@ -16,5 +16,6 @@ exec </dev/console >/dev/console 2>&1
 # CONFIG_MODPROBE_PATH points into /run/current-system, absent here.
 echo /sbin/modprobe >/proc/sys/kernel/modprobe
 
-sh /vmtest/guest-checks.sh
+# Protocol lines go to the second serial port, kernel messages stay on the console.
+sh /vmtest/guest-checks.sh >/dev/ttyS1
 poweroff -f

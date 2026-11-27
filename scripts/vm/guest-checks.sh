@@ -382,7 +382,41 @@ swap_devno() {
   return 1
 }
 
+# usb_disk DRIVER: succeed when a block device exists below an interface bound
+# to DRIVER.
+usb_disk() {
+  for ud_d in "$ROOT/sys/bus/usb/drivers/$1"/*:*/host*/target*/*/block/*; do
+    if [ -e "$ud_d" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# wait_usb_disks: wait up to TIMEOUT seconds for the uas and usb-storage disks.
+# On failure DETAIL names the drivers whose disk is missing.
+wait_usb_disks() {
+  wu_n=0
+  while :; do
+    wu_miss=
+    for wu_drv in uas usb-storage; do
+      usb_disk "$wu_drv" || wu_miss="${wu_miss:+$wu_miss and }$wu_drv"
+    done
+    [ -z "$wu_miss" ] && return 0
+    if [ "$wu_n" -ge "$TIMEOUT" ]; then
+      DETAIL="no block device below an interface bound to $wu_miss"
+      return 1
+    fi
+    sleep 1
+    wu_n=$((wu_n + 1))
+  done
+}
+
 boot1_hibernate() {
+  if ! wait_usb_disks; then
+    printf 'VMTEST FAIL hibernate-resume: %s\n' "$(printf '%s' "$DETAIL" | oneline)"
+    return 0
+  fi
   if ! prepare_swap; then
     printf 'VMTEST FAIL hibernate-resume: %s\n' "$(printf '%s' "$DETAIL" | oneline)"
     return 0

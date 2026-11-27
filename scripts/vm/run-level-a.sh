@@ -19,6 +19,10 @@
 #                      the runner sends system_wakeup on the QEMU monitor, and
 #                      again before it sends system_powerdown, when the guest
 #                      has not reported a result by itself (10)
+# Two serial ports per boot: ttyS0 is the kernel console (serial-bootN.log), ttyS1
+# carries the guest's protocol lines (results-bootN.log); only the latter is
+# parsed. The command line always has usb-storage.delay_use=0, before
+# VM_A_EXTRA_APPEND.
 # Three boots: 1 the checks and hibernation, 2 the resume, 3 s2idle. Every boot
 # has a QEMU monitor on the fifos <workdir>/monitor.in and monitor.out.
 # Result lines go to stdout, diagnostics to stderr. Exit 0 all checks passed,
@@ -140,9 +144,9 @@ for img in nvme-data:256M nvme-swap:1536M usb-uas:64M usb-storage:64M; do
     precondition "cannot create the drive images in $workdir"
 done
 
-# serial_lines N: serial log of boot N without trailing CRs.
+# serial_lines N: results log of boot N without trailing CRs.
 serial_lines() {
-  sed 's/\r$//' "$workdir/serial-boot$1.log" 2>/dev/null
+  sed 's/\r$//' "$workdir/results-boot$1.log" 2>/dev/null
 }
 
 # seen N MARKER: the serial log of boot N has the line "VMTEST MARKER".
@@ -151,8 +155,10 @@ seen() {
 }
 
 serial_tail() {
-  echo "vm-a: last 50 serial lines of boot $1:" >&2
-  serial_lines "$1" | tail -n 50 >&2
+  echo "vm-a: last 50 console lines of boot $1:" >&2
+  sed 's/\r$//' "$workdir/serial-boot$1.log" 2>/dev/null | tail -n 50 >&2
+  echo "vm-a: results of boot $1:" >&2
+  serial_lines "$1" >&2
 }
 
 # has_result N: the serial log of boot N has a PASS or FAIL result line.
@@ -175,6 +181,7 @@ run_boot() {
   local n=$1 args deadline=$((SECONDS + timeout_s)) status
   local suspended=0 stage=0 since=0 source
   : >"$workdir/serial-boot$n.log"
+  : >"$workdir/results-boot$n.log"
   for source in in out; do
     [[ -p "$workdir/monitor.$source" ]] || mkfifo "$workdir/monitor.$source"
   done
@@ -182,8 +189,8 @@ run_boot() {
     -m "${VM_A_MEMORY:-2048}" -smp "${VM_A_SMP:-2}" -rtc base=utc
     -monitor "pipe:$workdir/monitor"
     -kernel "$kernel_out/bzImage" -initrd "$initramfs"
-    -append "console=ttyS0 panic=-1 vmtest.boot=$n vmtest.release=$release vmtest.check_timeout=$check_timeout${VM_A_EXTRA_APPEND:+ $VM_A_EXTRA_APPEND}"
-    -serial "file:$workdir/serial-boot$n.log"
+    -append "console=ttyS0 panic=-1 vmtest.boot=$n vmtest.release=$release vmtest.check_timeout=$check_timeout usb-storage.delay_use=0${VM_A_EXTRA_APPEND:+ $VM_A_EXTRA_APPEND}"
+    -serial "file:$workdir/serial-boot$n.log" -serial "file:$workdir/results-boot$n.log"
     -drive "if=none,id=nvmed,file=$workdir/nvme-data.img,format=raw" -device "nvme,drive=nvmed,serial=vmtest-data"
     -drive "if=none,id=nvmes,file=$workdir/nvme-swap.img,format=raw" -device "nvme,drive=nvmes,serial=vmtest-swap"
     -device "qemu-xhci,id=xhci"
