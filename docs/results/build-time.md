@@ -42,3 +42,31 @@ successful output of the level B test derivation for these exact inputs
 (`qrj46s8y…-level-b-test`, 4 expected passes in `level-b.log`), not a fresh
 boot. `verify-20261125T*.tsv` are the two earlier runs that stopped at `vm-a`
 before the ttyS1 result port and USB settle fix (7e74097).
+
+## Run 2 — 7.3.6, starting defconfig (task 3.4)
+
+### Environment
+- Date: 2026-11-27, finished 22:29:44 UTC
+- Machine: as Run 1, on AC
+- Repository commit: 8bd2707 (same derivation and output as Run 1)
+- Load: otherwise idle apart from htop and a few light `sudo dmesg` / `herd status`
+  calls; the build tree lives in the `/tmp` tmpfs (about 17 of 24 GiB), RAM was
+  26/29 GiB used with 7 GiB of swap in use near the end
+
+### Method
+`time guix build --no-substitutes --check --cores=$(nproc) -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd`
+(the `docs/measurement.md` command), `make -j 16`.
+
+### Results
+| Metric | Unit | N | Runs (raw) | Median | p95 |
+|---|---|---|---|---|---|
+| Build time (starting defconfig, 16 cores) | min | 2 | 47.2, 49.8 | 48.5 | n/a |
+
+### Notes
+- `--check` exited 1: `derivation ... may not be deterministic: output
+  /gnu/store/jvf44543…-linux-thinkpad-p14s-gen1-amd-7.3.6 differs`. The build is
+  not bit-reproducible; what differs was not investigated.
+- Run 2 is a `--check` rebuild of Run 1's output (same commit and derivation),
+  not a build of a fresh derivation.
+- N=2, below the protocol's N=3; the 3 h limit is checked on the trimmed
+  configuration in task 4.3.

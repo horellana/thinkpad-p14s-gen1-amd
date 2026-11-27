@@ -70,7 +70,10 @@ Refresh `channels.lock` deliberately, after a `guix pull` you have tested.
 
 Before touching the running system, build the system configuration with the
 kernel from a checkout (`<repo>` is this repository). First make a copy of
-`/etc/config.scm` with the change in section 4, then:
+`/etc/config.scm` with the change in section 4. Copy next to it every file the
+configuration names with a relative `local-file` (here `nftables.ruleset`); a
+copy elsewhere fails with `canonicalize-path: No such file or directory`
+otherwise. Then:
 
 ```sh
 guix system build -L <repo>/channel /path/to/config-copy.scm

@@ -6,8 +6,10 @@ without numbers from this machine. Results go to `docs/results/`
 (`baseline.md`, `comparison.md`; format in `docs/results/README.md`).
 
 Commands marked "run by the user" need sudo, a long build or the physical
-machine state (battery); they were not executed when this document was written.
-The others were run on this machine as written.
+machine state (battery). On 2026-11-27 every command here was run on this
+machine as written, except the 600-sample battery loop on battery (run only as
+a 3-sample check on AC), `brightnessctl set`, `sudo powertop` and the hyperfine
+form of the build (the single `time` run was executed).
 
 ## Environment record
 
@@ -71,12 +73,16 @@ output and compares it.
 
 ```sh
 # one run, wall clock (bash keyword `time`)
-time guix build --no-substitutes --check -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd
+time guix build --no-substitutes --check --cores=$(nproc) -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd
 
 # N runs with hyperfine (from Guix: guix shell hyperfine)
 guix shell hyperfine -- hyperfine -i --runs 3 --warmup 0 \
-  "guix build --no-substitutes --check -L $PWD/channel linux-thinkpad-p14s-gen1-amd"
+  "guix build --no-substitutes --check --cores=$(nproc) -L $PWD/channel linux-thinkpad-p14s-gen1-amd"
 ```
+
+`--cores=$(nproc)` matters: this machine's guix-daemon runs with `--cores=2`,
+so without it the kernel builds with `make -j 2` and takes several times longer
+(the recorded runs in `docs/results/build-time.md` use all 16 threads).
 
 Run these from the repository root; `-L` must be an absolute path (a relative
 `-L channel` fails, because linux.scm's `local-file`s resolve against the load
@@ -85,7 +91,9 @@ path).
 `hyperfine -i` ignores non-zero exit codes. If the kernel build is not
 bit-reproducible, `--check` exits non-zero on a mismatch and hyperfine would
 abort without it; the timings remain valid, but a mismatch means the build is
-not reproducible. This is unverified until the first multi-hour build.
+not reproducible. Observed on 2026-11-27 (run 2 in `docs/results/build-time.md`):
+`--check` exited 1 with `may not be deterministic: output ... differs`: the
+build was not reproducible in that run, so use `hyperfine -i`.
 
 `--check` needs the output to exist, so build it once first (that first build
 can be run under `time` as run 1). For the baseline, use the nonguix `linux`
@@ -115,6 +123,13 @@ Shepherd finished starting its services: take the seconds from `/proc/uptime`
 read in a script launched at login, or the dmesg timestamp of the last line
 logged during boot. Pick one and keep it for both kernels. `/var/log/messages`
 is root-only and also holds Shepherd's log lines.
+
+Collect right after the cold boot, before any suspend. The kernel ring buffer
+wraps: on this machine, after about ten days of uptime with suspends, the
+`Run /init` and `Freeing unused kernel` lines were gone and the `awk` above
+printed nothing. `dmesg -T` converts timestamps with the current boot time and
+is wrong after an s2idle suspend (it showed a date three days ahead); use the
+raw seconds from plain `dmesg` for the measurement.
 
 One boot is one run. Reboot, wait the same time, collect, repeat N times.
 

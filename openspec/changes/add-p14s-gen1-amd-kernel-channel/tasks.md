@@ -18,7 +18,7 @@
 - [x] 3.1 Write `required-options.txt` (required options from the `kernel-package` spec, including `HIBERNATION=y` and the i915/xe/nouveau/IPMI exclusions) and a test that, given a sample `.config` missing an option, fails naming it; verify the test fails first and passes once the check is implemented
 - [x] 3.2 Generate the starting defconfig from Guix's `7.3-x86_64.conf` with the D4/D6 `=y` trims (Intel/NVIDIA GPUs, IPMI, LSMs, `DEBUG_INFO`), saved with `savedefconfig` as `p14s-gen1-amd.defconfig`; verify with the 3.1 check applied to the `.config` produced by `olddefconfig`
 - [x] 3.3 Define `linux-thinkpad-p14s-gen1-amd` (D1: `customize-linux`, kernel.org 7.3.6 `#:source`, overridden `version`, `#:extra-version`, `#:defconfig`, the 3.1 phase); verify with `guix build -S` that the tarball matches kernel.org and with `guix show` that the version is the tarball's
-- [ ] 3.4 Build with `guix build -L . linux-thinkpad-p14s-gen1-amd`, timing it per `docs/measurement.md`; verify it finishes and record the time in `docs/results/`
+- [x] 3.4 Build with `guix build -L . linux-thinkpad-p14s-gen1-amd`, timing it per `docs/measurement.md`; verify it finishes and record the time in `docs/results/`
 - [x] 3.5 Write the `.scm` update header (how to update: only via `scripts/update-linux.sh`) and verify it describes the script's real commands
 
 ## 4. Trimming with localmodconfig
@@ -35,16 +35,16 @@
 
 ## 6. System integration and hardware verification
 
-- [ ] 6.1 Write `scripts/smoke-check.sh` (`kernel-verification` spec) (D11) with tests simulating a wrong `uname -r`, a firmware failure, a tolerated iwlwifi fallback, an unreadable kernel log and a cpufreq driver other than `acpi-cpufreq`; verify each case fails or passes as specified
+- [x] 6.1 Write `scripts/smoke-check.sh` (`kernel-verification` spec) (D11) with tests simulating a wrong `uname -r`, a firmware failure, a tolerated iwlwifi fallback, an unreadable kernel log and a cpufreq driver other than `acpi-cpufreq`; verify each case fails or passes as specified
 - [x] 6.2 Write `docs/manual-checks.md` (s2idle suspend, USB dock RTL8153 and ASM1153, hibernation once configured) with a pass criterion per check
-- [ ] 6.3 Document in `docs/install.md` the channel declaration in guix-home (`home-channels-service-type`), `channels.lock` with `guix time-machine`, and the `(kernel ...)` change in `/etc/config.scm`; verify with `guix system build -L . <copy of config.scm>` that the documented configuration builds without initrd module errors
+- [x] 6.3 Document in `docs/install.md` the channel declaration in guix-home (`home-channels-service-type`), `channels.lock` with `guix time-machine`, and the `(kernel ...)` change in `/etc/config.scm`; verify with `guix system build -L . <copy of config.scm>` that the documented configuration builds without initrd module errors
 - [ ] 6.4 The user publishes the channel, runs `guix pull` and reconfigures; verify the pull authenticates the channel and `scripts/smoke-check.sh` exits 0
 - [ ] 6.5 Complete `docs/manual-checks.md` on the machine and exercise the rollback once (previous GRUB generation and `guix system roll-back`); verify the system returns to nonguix's kernel
 - [ ] 6.6 Measure the custom kernel with the 1.1 protocol and verify `docs/results/comparison.md` contains both kernels with method and runs
 
 ## 7. Automated VM verification and pipeline
 
-- [ ] 7.1 Add the virtio/9p modules (=m) to the defconfig, `keep-modules.list` and `required-options.txt`; verify the `kernel-config` "VM drivers present as modules" scenario with the checker on the expanded `.config`
+- [x] 7.1 Add the virtio/9p modules (=m) to the defconfig, `keep-modules.list` and `required-options.txt`; verify the `kernel-config` "VM drivers present as modules" scenario with the checker on the expanded `.config`
 - [x] 7.2 Implement the level A VM test (initramfs generator, QEMU runner, in-guest checks) with tests for the harness logic (result parsing, timeout, missing-driver FAIL) that run without a built kernel; verify the harness tests fail first and pass afterwards
 - [x] 7.3 Implement the level B Guix system test (marionette) with the offline Docker image; verify it evaluates (`guix build -d`) without a built kernel
 - [x] 7.4 Implement `scripts/verify.sh` (D12) with tests for stage order, stop on failure, `--from/--to` and timing records using stubbed stages; verify they fail first and pass afterwards
