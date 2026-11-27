@@ -27,7 +27,7 @@ form), using this introduction so `guix pull` authenticates it:
 ```scheme
 (channel
   (name 'thinkpad-p14s-gen1-amd)
-  (url "https://github.com/<OWNER>/thinkpad-p14s-gen1-amd")
+  (url "https://github.com/horellana/thinkpad-p14s-gen1-amd")
   (branch "master")
   (introduction
    (make-channel-introduction
@@ -35,9 +35,6 @@ form), using this introduction so `guix pull` authenticates it:
     (openpgp-fingerprint
      "8D21 3830 A8C5 37BD 9C68  3D31 DDD6 A68B 1976 7006"))))
 ```
-
-`<OWNER>` is a placeholder: the GitHub repository does not exist yet. Replace it
-with the real account before using the snippet.
 
 Then `guix pull`, and in `/etc/config.scm`:
 
