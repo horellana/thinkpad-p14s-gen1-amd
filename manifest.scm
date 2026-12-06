@@ -3,4 +3,6 @@
 ;;   guix shell -m manifest.scm -- bats -r tests/integration --filter-tags '!slow'
 (specifications->manifest
  '("bats" "bash" "coreutils" "findutils" "grep" "sed" "gawk" "diffutils"
-   "tar" "xz" "gzip" "jq" "curl" "gnupg" "git" "shellcheck" "cpio" "kmod"))
+   "tar" "xz" "gzip" "jq" "curl" "gnupg" "git" "shellcheck" "cpio" "kmod"
+   ;; tests/vm boots the kernel under QEMU/KVM; do not rely on a system-wide qemu
+   "qemu"))
