@@ -56,9 +56,19 @@ in `home-config.scm` already has a `jobs` list; add an entry:
    "modprobed-db-store")
 ```
 
-This mcron entry was not applied or tested when this document was written. If
-the job does nothing, check that it sees `HOME` (the config file is read from
-`~/.config`); the manual command is enough.
+This entry and the package are applied in the user's guix-home (guix-home
+commit 9682078, 2026-12-06). After `guix home reconfigure`, the running mcron
+keeps its old job list until `herd restart mcron` (user shepherd); then
+`herd schedule mcron` lists `modprobed-db-store` every 10 minutes. Verified on
+2026-12-06: the 00:10:00 run grew `~/.config/modprobed.db` from 207 to 216
+lines, the 9 loaded modules that were missing. If the job does nothing, check
+that it sees `HOME` (the config file is read from `~/.config`); the manual
+command is enough.
+
+To check that collection is still running: `herd schedule mcron` lists the job,
+`wc -l ~/.config/modprobed.db` grows after a new module is loaded and the next
+run passes, and `modprobed-db store` by hand prints "No new modules detected"
+when nothing loaded is missing.
 
 ## 4. What to exercise
 
@@ -76,6 +86,19 @@ A module is only recorded if it was loaded while `store` ran. For several weeks:
 
 Modules that load rarely or only on demand go to `keep-modules.list` instead
 (that list is the safety net; see design D4).
+
+The database records everything loaded, including one-off experiments. Before a
+regeneration, remove modules for software that is no longer used (back the file
+up first). Example from 2026-12-06: a `virsh net-start` attempt added 16
+libvirt-only modules (`bridge`, `iptable_*`, `xt_CHECKSUM`, ...), and libvirt
+was dropped from the system afterwards. Remove such entries only once the
+modules are no longer loaded (after a reboot, or `modprobe -r`): the first
+cleanup ran while they were still loaded, and the next 10-minute `storesilent`
+run added all 16 back.
+
+Conversely, software that is installed but not run during the collection leaves
+no trace (libvirt's NAT network needed `sch_htb` and the NAT netfilter modules):
+add its modules to `keep-modules.list`.
 
 ## 5. Feed the database to the defconfig
 

@@ -4,7 +4,7 @@
 
 - [ ] 1.1 Write `docs/measurement.md` with the D10 protocol (environment, workload, runs, median and p95) and verify every documented command runs as written on this machine
 - [ ] 1.2 Measure the baseline with the current nonguix kernel (boot, idle battery power, kernel and modules size) and verify the results land in `docs/results/baseline.md` with method and number of runs
-- [ ] 1.3 Document in `docs/modprobed-db.md` how the user installs and enables modprobed-db (in guix-home, outside this repo) to collect modules with and without the dock; verify the user confirms collection is running
+- [x] 1.3 Document in `docs/modprobed-db.md` how the user installs and enables modprobed-db (in guix-home, outside this repo) to collect modules with and without the dock; verify the user confirms collection is running
 
 ## 2. Channel structure
 
