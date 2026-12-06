@@ -14,7 +14,7 @@ headphones paired by the user.
 |---|---|---|
 | Display (internal panel and external monitor) | PASS | `card0-eDP-1` and `card0-DP-2` connected; the user saw no corruption |
 | Wi-Fi (iwlwifi) | PASS (connects) | `wlp3s0` up with a DHCP address |
-| Bluetooth (btusb) | PASS | `hci0` present; the user confirmed the headphones work; `bluetoothctl list` not run (not installed) |
+| Bluetooth (btusb) | PASS | `hci0` present; the user confirmed the headphones work; `guix shell bluez -- bluetoothctl list` lists `Controller 0C:7A:15:A2:C4:60 BlueZ [default]` (trimmed kernel, generation 113) |
 | Onboard Ethernet (r8169) | not checked | no cable on the onboard ports |
 | thinkpad_acpi keys | deferred | the user saw them work at a glance; not checked one by one |
 | Webcam (uvcvideo) | PASS (monitor's USB webcam) | opened in Google Meet by the user; internal webcam not checked |

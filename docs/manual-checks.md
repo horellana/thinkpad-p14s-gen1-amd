@@ -27,8 +27,9 @@ smoke check already reports (module loaded, firmware messages) are not repeated.
 
 - [x] Display: amdgpu drives the internal panel and an external monitor on the
   dock, with no corruption. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
-- [ ] Wi-Fi (iwlwifi) connects; Bluetooth (btusb) lists an adapter in
-  `bluetoothctl list`.
+- [x] Wi-Fi (iwlwifi) connects; Bluetooth (btusb) lists an adapter in
+  `guix shell bluez -- bluetoothctl list` (`bluez` is not in the system
+  profile). (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
 - [ ] Onboard Ethernet (r8169) has link when a cable is connected.
 - [ ] thinkpad_acpi: brightness, volume and mic-mute keys work; the webcam
   (uvcvideo) opens.

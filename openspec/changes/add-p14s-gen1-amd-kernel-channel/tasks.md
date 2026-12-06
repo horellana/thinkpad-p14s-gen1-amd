@@ -11,7 +11,7 @@
 - [x] 2.1 `git init` the repo, add `.guix-channel` with `(directory "channel")` and no dependencies, and an empty module `(thinkpad-p14s-gen1-amd packages linux)` under `channel/`; verify with `guix repl -L channel` that the module loads and that nothing outside `channel/` is on the channel load path
 - [x] 2.2 Add `.guix-authorizations` with the user's GPG fingerprint, a `keyring` branch with their public key and a signed initial commit; verify with `guix git authenticate <commit> <fingerprint>`
 - [x] 2.3 Document the channel introduction (commit and fingerprint) in `README.md` and verify it matches `git log --show-signature` for the initial commit
-- [ ] 2.4 Write the project `CLAUDE.md` (layout, how to run tests, update workflow, English-only, signed commits, never edit version/hash by hand) and verify every command it lists runs as written
+- [x] 2.4 Write the project `CLAUDE.md` (layout, how to run tests, update workflow, English-only, signed commits, never edit version/hash by hand) and verify every command it lists runs as written
 
 ## 3. Kernel package (starting configuration)
 
@@ -50,7 +50,7 @@
 - [x] 7.3 Implement the level B Guix system test (marionette) with the offline Docker image; verify it evaluates (`guix build -d`) without a built kernel
 - [x] 7.4 Implement `scripts/verify.sh` (D12) with tests for stage order, stop on failure, `--from/--to` and timing records using stubbed stages; verify they fail first and pass afterwards
 - [x] 7.5 Run `scripts/verify.sh` end to end on this machine (includes the timed kernel build); verify every stage passes and the build time is recorded in `docs/results/`
-- [ ] 7.6 Update `CLAUDE.md`, `README.md` and `docs/manual-checks.md` so manual checks only list what the VMs cannot cover; verify each documented command runs
+- [x] 7.6 Update `CLAUDE.md`, `README.md` and `docs/manual-checks.md` so manual checks only list what the VMs cannot cover; verify each documented command runs
 
 ## Workflow follow-up
 
