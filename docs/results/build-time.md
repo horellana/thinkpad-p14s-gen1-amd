@@ -70,3 +70,37 @@ before the ttyS1 result port and USB settle fix (7e74097).
   not a build of a fresh derivation.
 - N=2, below the protocol's N=3; the 3 h limit is checked on the trimmed
   configuration in task 4.3.
+
+## Run 3 — 7.3.6, trimmed defconfig (task 4.3)
+
+### Environment
+- Date: 2026-12-06, started 04:51:01 UTC
+- Machine: ThinkPad P14s Gen 1 AMD, Ryzen 7 PRO 4750U (16 threads), 30 GB RAM, on AC
+- Repository commit: 80700db (defconfig from `localmodconfig` over 216
+  modprobed-db modules plus `keep-modules.list`)
+- Derivation: `/gnu/store/aj53j7rl6nxr2as6kcmnpmi616pn14pg-linux-thinkpad-p14s-gen1-amd-7.3.6.drv`
+- Output: `/gnu/store/rch2nlw2qsq6g9dm0iqr2lx0iwjbhvly-linux-thinkpad-p14s-gen1-amd-7.3.6`
+- Load: desktop session in use, no other builds or test suites
+
+### Method
+Three consecutive runs of
+`guix build --no-substitutes --cores=16 --max-jobs=1 -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd`;
+run 1 built the output, runs 2 and 3 added `--check` (full rebuild and
+comparison). Wall-clock seconds from `date +%s` before and after each run.
+
+### Results
+| Metric | Unit | N | Runs (raw) | Median | p95 |
+|---|---|---|---|---|---|
+| Build time (trimmed defconfig, 16 cores) | min | 3 | 14.3, 14.7, 14.7 | 14.7 | 14.7 (nearest rank, N=3: the maximum) |
+| bzImage size | MiB | 1 | 14.0 | 14.0 | n/a |
+| lib/modules size | MiB | 1 | 13.2 | 13.2 | n/a |
+| Store item total | MiB | 1 | 37.7 | 37.7 | n/a |
+| Modules (`*.ko*`) | count | 1 | 315 | 315 | n/a |
+
+### Notes
+- Median 14.7 min, well within the 3 h limit; about 3.3 times faster than the
+  starting defconfig (47.2 and 49.8 min, runs 1 and 2, N=1 each, different
+  load).
+- Both `--check` runs exited 0: unlike run 2 of the starting defconfig, the
+  trimmed build was bit-reproducible in these runs.
+- Sizes: regular files, symlinks not followed, in MiB.
