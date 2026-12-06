@@ -497,3 +497,45 @@ fixtures for noise/panic/crash), `vm-a-guest.bats` and
 `vm-a-three-boot-guest.bats` (`make_root` creates the USB disks).
 Untested: whether `delay_use=0` changes kernel behaviour (only T156 shows it),
 a missing ttyS1 inside the guest (T148 + T156), waking s2idle by RTC.
+
+## Amendment 3: optional Docker smoke check, regulatory.db (task 6.7, 2026-12-05)
+
+Spec "Post-boot smoke checks" (updated in f2f23df) and D11: the Docker check
+runs only when `SMOKE_DOCKER_IMAGE` names a local image. Unset or empty, the
+script prints `SKIP docker: <reason>` as the fifth line, starts no container,
+and the skip does not change the exit code. `SKIP` is a third line kind next to
+`PASS` and `FAIL`; only the docker check can produce it. This supersedes the
+"`SMOKE_DOCKER_IMAGE` (required)" wording in interface E and the "unset → FAIL
+docker" part of T64.
+
+Assumptions: the skip line has the form `SKIP docker: <reason>` (same shape as
+`FAIL`); `SMOKE_DOCKER_IMAGE=""` is treated as unset.
+
+| ID | Case | Level | Prio |
+|---|---|---|---|
+| T158 | Healthy, `SMOKE_DOCKER_IMAGE` unset: four PASS lines then `SKIP docker: <non-empty reason>`, exactly five stdout lines, exit 0 ("Correct kernel", "Docker check not requested") | unit | must |
+| T159 | Unset, docker stub armed to fail and, in a second run, to hang: no `docker` call in the stub log, SKIP line, exit 0, bounded time (replaces "unset SMOKE_DOCKER_IMAGE fails the docker check…") | unit | must |
+| T160 | Unset plus a wrong `uname -r` (and, in a second run, a firmware failure): exit non-zero, the failing line is FAIL, line 5 is SKIP | unit | must |
+| T161 | `SMOKE_DOCKER_IMAGE=""`: SKIP, no container, exit 0 | unit | should |
+| T162 | The SKIP reason names `SMOKE_DOCKER_IMAGE` | unit | should |
+| T163 | Unchanged with the image set: five-PASS healthy run (T55), offline `--rm --network none --pull=never` and no pull (T64), docker failure and docker timeout fail the check and the exit code, T66 | unit | must |
+| T164 | The versioned default allowlist does not tolerate a `regulatory.db` load failure: `FAIL firmware` naming it | unit | should |
+
+Manual: M16, on the laptop with `wireless-regdb` in `(firmware ...)`:
+`scripts/smoke-check.sh` without `SMOKE_DOCKER_IMAGE` prints `PASS firmware` and
+`SKIP docker: …` and exits 0 (task 6.7).
+
+Changed existing tests: the test "unset SMOKE_DOCKER_IMAGE fails the docker
+check with a reason and starts no container" is removed (contradicts the spec);
+"healthy system reports five PASS lines" stays, with the image set by `setup()`.
+`expect_report_shape` stays strict (PASS/FAIL only), since all its callers set
+the image.
+
+Untested: the `wireless-regdb` note in `docs/install.md` §4 (no doc-content
+tests in this repo; the reviewer checks it, M16 checks the effect); docker
+absent from `PATH` (T159's stub log already shows docker is never called);
+whitespace-only image names (end up as `FAIL docker`); real containers (VM
+levels A and B).
+
+Single slice (S4 files: `scripts/smoke-check.sh`, `tests/unit/smoke-check.bats`),
+no external resources.
