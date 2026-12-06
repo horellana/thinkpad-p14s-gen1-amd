@@ -93,14 +93,20 @@ more.
 (operating-system
   ;; ...
   (kernel linux-thinkpad-p14s-gen1-amd)
-  (firmware (list linux-firmware))              ; unchanged, from nonguix
+  (firmware (list linux-firmware wireless-regdb)) ; linux-firmware from nonguix
   (initrd microcode-initrd)                     ; unchanged, from nonguix
   ;; ...
   )
 ```
 
-Keep `linux-firmware` and `microcode-initrd` exactly as they are today; only the
-`(kernel ...)` line and the `use-modules` entry change. Remove or keep your
+Keep `linux-firmware` and `microcode-initrd` as they are today; only the
+`(kernel ...)` line, the `use-modules` entry and the firmware list change.
+Add `wireless-regdb` (from `(gnu packages linux)`, so add that module to
+`use-modules` if it is not there) to the firmware list: nonguix's
+`linux-firmware` does not ship `regulatory.db`, so cfg80211 logs "Direct
+firmware load for regulatory.db failed with error -2", the smoke check's
+firmware check fails and Wi-Fi stays on the world regulatory domain. That this
+fixes it after a reboot has not been verified yet. Remove or keep your
 nonguix `linux` kernel import as you prefer; it is no longer used.
 
 Then:
@@ -113,12 +119,15 @@ Reboot, then run the smoke check and `docs/manual-checks.md`:
 
 ```sh
 sudo -v                                  # the check runs `sudo -n dmesg`
-SMOKE_DOCKER_IMAGE=<local image> scripts/smoke-check.sh
+scripts/smoke-check.sh
 ```
 
 Run `sudo -v` first: without a valid sudo timestamp the check reports "a
-password is required". `SMOKE_DOCKER_IMAGE` must name an image already loaded
-locally (`docker load`); the check runs it with `--pull=never`.
+password is required". The Docker check is optional: with `SMOKE_DOCKER_IMAGE` unset or empty it prints
+`SKIP docker: <reason>` and the exit code is unaffected. To run it, set
+`SMOKE_DOCKER_IMAGE=<local image>` (already loaded with `docker load`); it runs
+offline (`--network none`, `--pull=never`) and a failure fails the run.
+Containers are also covered by the VM tests.
 
 ## 5. Rollback
 

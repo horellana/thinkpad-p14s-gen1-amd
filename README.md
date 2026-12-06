@@ -112,9 +112,12 @@ for VMs, so a default Guix `operating-system` and Guix test VMs build with it.
   `KERNEL_BUILD_CORES` (default `nproc`; also `GUIX_BUILD_OPTIONS=--cores=N`)
   to build faster; the repository scripts apply it through
   `GUIX_BUILD_OPTIONS`. Plain `guix build` calls need `--cores=N`.
-- After booting the kernel: `sudo -v`, then `SMOKE_DOCKER_IMAGE=<local image>
-  scripts/smoke-check.sh`. The check uses `sudo -n dmesg`, and without a fresh
-  sudo timestamp it reports "a password is required". The image must already be
-  loaded locally (it is never pulled).
+- After booting the kernel: `sudo -v`, then `scripts/smoke-check.sh`.
+  The check uses `sudo -n dmesg`, and without a fresh sudo timestamp it reports
+  "a password is required". The Docker check is optional: with
+  `SMOKE_DOCKER_IMAGE` unset or empty it prints `SKIP docker: <reason>` and the
+  exit code is unaffected; with `SMOKE_DOCKER_IMAGE=<local image>` it runs that
+  image offline (`--network none`, `--pull=never`; the image is never pulled)
+  and a failure fails the run. Containers are covered by the VM tests.
 - Manual (hardware the VMs cannot cover): `docs/manual-checks.md`.
 - Performance claims: only through `docs/measurement.md`; results in `docs/results/`.

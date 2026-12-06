@@ -2,8 +2,8 @@
 
 Only what the VM tests cannot cover: real hardware and the boot loader. Run
 them on the machine booted with `linux-thinkpad-p14s-gen1-amd`, after the smoke
-check passes (`sudo -v`, then `SMOKE_DOCKER_IMAGE=<local image>
-scripts/smoke-check.sh` exits 0). Mark each item with the date and the kernel
+check passes (`sudo -v`, then `scripts/smoke-check.sh` exits 0; the Docker check is skipped
+unless `SMOKE_DOCKER_IMAGE` names a local image). Mark each item with the date and the kernel
 (`uname -r`) in the results.
 
 ## Covered by the VM tests instead
