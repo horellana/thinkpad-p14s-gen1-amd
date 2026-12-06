@@ -85,3 +85,11 @@ ipt_REJECT
 ip6t_REJECT
 xt_CHECKSUM
 xt_comment
+# libvirt shapes virbr0 with tc (htb root, sfq leaf, fw filter; ingress
+# policing for <bandwidth>); without sch_htb `virsh net-start` fails
+sch_htb
+sch_sfq
+cls_fw
+sch_ingress
+cls_u32
+act_police
