@@ -11,7 +11,15 @@ The repository SHALL include a smoke-check script that, run after booting the cu
 
 #### Scenario: Correct kernel
 - **WHEN** the system booted `linux-thinkpad-p14s-gen1-amd` and everything works
-- **THEN** the script confirms `uname -r` ends in `-p14s-gen1-amd`, no firmware load failures in the kernel log, expected modules loaded (amdgpu, iwlwifi, r8169, btusb, thinkpad_acpi, uvcvideo, counting built-in ones), `acpi-cpufreq` as the active cpufreq driver and an offline Docker container that starts, and exits with code 0
+- **THEN** the script confirms `uname -r` ends in `-p14s-gen1-amd`, no firmware load failures in the kernel log, expected modules loaded (amdgpu, iwlwifi, r8169, btusb, thinkpad_acpi, uvcvideo, counting built-in ones), `acpi-cpufreq` as the active cpufreq driver, and exits with code 0
+
+#### Scenario: Docker check not requested
+- **WHEN** `SMOKE_DOCKER_IMAGE` is unset
+- **THEN** the script reports `SKIP docker` with the reason, starts no container, and the skip does not change the exit code
+
+#### Scenario: Docker check requested
+- **WHEN** `SMOKE_DOCKER_IMAGE` names a locally loaded image
+- **THEN** the script runs it offline (`--network none`, never pulled), and a container that does not exit 0 fails the check and the exit code
 
 #### Scenario: Firmware not loaded
 - **WHEN** the kernel log contains a firmware load failure

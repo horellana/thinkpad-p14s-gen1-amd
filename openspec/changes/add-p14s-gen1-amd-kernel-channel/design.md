@@ -144,8 +144,11 @@ in Guix.
   kernel log with `sudo dmesg` only for that check and fails if it cannot (never
   passes on an empty log); tolerates firmware failures matching a versioned
   pattern list (iwlwifi API fallback); a module counts if it is in `lsmod` or in
-  `modules.builtin`; the Docker check runs a user-chosen local image
-  (`SMOKE_DOCKER_IMAGE`) with `--network none`.
+  `modules.builtin`; the Docker check is optional: it runs only when
+  `SMOKE_DOCKER_IMAGE` names a local image (`--network none`, never pulled);
+  unset, it reports `SKIP docker` and does not affect the exit code, since
+  containers are covered by the VM tests (level A `containers`, level B). `SKIP`
+  is a third line kind next to `PASS` and `FAIL` (observable output).
 - Tests: `bats` from a `manifest.scm`, unit tests run in `guix shell --pure`,
   slow tests need `KERNEL_SOURCE_TARBALL` and never download or compile the kernel.
 

@@ -41,6 +41,7 @@
 - [ ] 6.4 The user publishes the channel, runs `guix pull` and reconfigures; verify the pull authenticates the channel and `scripts/smoke-check.sh` exits 0
 - [ ] 6.5 Complete `docs/manual-checks.md` on the machine and exercise the rollback once (previous GRUB generation and `guix system roll-back`); verify the system returns to nonguix's kernel
 - [ ] 6.6 Measure the custom kernel with the 1.1 protocol and verify `docs/results/comparison.md` contains both kernels with method and runs
+- [ ] 6.7 Make the smoke check's Docker check optional (`SKIP docker` when `SMOKE_DOCKER_IMAGE` is unset, exit code unaffected) and document in `docs/install.md` section 4 that nonguix's `linux-firmware` lacks `regulatory.db`, so the firmware list needs `wireless-regdb`; verify the tests fail first and pass afterwards, and that `scripts/smoke-check.sh` on the laptop reports `SKIP docker` and `PASS firmware`
 
 ## 7. Automated VM verification and pipeline
 
