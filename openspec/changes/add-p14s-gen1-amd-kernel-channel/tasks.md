@@ -24,7 +24,7 @@
 ## 4. Trimming with localmodconfig
 
 - [x] 4.1 Write `keep-modules.list`, `trim.config` (D4) and `scripts/regenerate-defconfig.sh` (Guix base config → modprobed-db ∪ keep list → `localmodconfig` → `trim.config` → `olddefconfig` → `savedefconfig`); verify with a test that a module only in the keep list stays enabled and one absent from both is disabled
-- [ ] 4.2 Regenerate the defconfig with the real modprobed-db list (needs weeks of collection, task 1.3) and verify the 3.1 phase passes and `.config` meets the `kernel-config` spec (no `DEBUG_INFO`, `CONFIG_LSM="landlock,yama"`, no foreign GPUs)
+- [x] 4.2 Regenerate the defconfig with the real modprobed-db list (needs weeks of collection, task 1.3) and verify the 3.1 phase passes and `.config` meets the `kernel-config` spec (no `DEBUG_INFO`, `CONFIG_LSM="landlock,yama"`, no foreign GPUs)
 - [ ] 4.3 Build the trimmed defconfig timing it; verify the median is ≤ 3 h and record the result against 3.4
 
 ## 5. Update script
