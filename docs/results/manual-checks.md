@@ -1,0 +1,32 @@
+# Manual checks on the laptop
+
+Results for `docs/manual-checks.md`. Kernel `7.3.6-p14s-gen1-amd`, system
+generation 110.
+
+## 2026-12-06
+
+Setup: the laptop on a Samsung ViewFinity monitor over USB-C (DisplayPort alt
+mode plus the monitor's USB hub). On the hub: Ethernet (RTL8153), keyboard,
+mouse, a USB SSD and the monitor's webcam. Wi-Fi connected; Sony Bluetooth
+headphones paired by the user.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Display (internal panel and external monitor) | PASS | `card0-eDP-1` and `card0-DP-2` connected; the user saw no corruption |
+| Wi-Fi (iwlwifi) | PASS (connects) | `wlp3s0` up with a DHCP address |
+| Bluetooth (btusb) | partial | `hci0` present, user paired the headphones; `bluetoothctl list` not run (not installed) |
+| Onboard Ethernet (r8169) | not checked | no cable on the onboard ports |
+| thinkpad_acpi keys | not checked | |
+| Webcam (uvcvideo) | PASS (monitor's USB webcam) | opened in Google Meet by the user; internal webcam not checked |
+| acpi-cpufreq | partial | `scaling_driver` is `acpi-cpufreq`; frequency under load not checked |
+| No firmware load failures | PASS | no firmware, amdgpu error or r8152 error lines in `sudo dmesg`; smoke check firmware PASS on 2026-12-05 |
+| Power on battery | not checked | |
+| M10: RTL8153 listed and bound | PASS | `lsusb`: `0bda:8153`; `enp7s0f4u1u4u1` driver `r8152` |
+| M10: interface comes up | PASS | operstate up, 1000 Mb/s, DHCP address |
+| M10: ping gateway and 1.1.1.1 | PASS | 5/5 each, 0 % loss (avg 0.75 ms and 5.85 ms) |
+
+Note: the USB SSD enumerates at 480M through the monitor's hub (the hub's
+limit, not the kernel's).
+
+Not done yet: M11 (s2idle three times), M14 (rollback), the unchecked items
+above. Task 6.5 stays open.

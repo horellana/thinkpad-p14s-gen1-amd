@@ -25,8 +25,8 @@ firmware loading, acpi-cpufreq, r8152 dock Ethernet, real s2idle with amdgpu
 resume, power behaviour, and rollback. The checks below cover them; items the
 smoke check already reports (module loaded, firmware messages) are not repeated.
 
-- [ ] Display: amdgpu drives the internal panel and an external monitor on the
-  dock, with no corruption.
+- [x] Display: amdgpu drives the internal panel and an external monitor on the
+  dock, with no corruption. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
 - [ ] Wi-Fi (iwlwifi) connects; Bluetooth (btusb) lists an adapter in
   `bluetoothctl list`.
 - [ ] Onboard Ethernet (r8169) has link when a cable is connected.
@@ -34,7 +34,7 @@ smoke check already reports (module loaded, firmware messages) are not repeated.
   (uvcvideo) opens.
 - [ ] acpi-cpufreq: `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver`
   names it, and frequencies change under load.
-- [ ] No unexpected firmware load failures in `sudo dmesg`.
+- [x] No unexpected firmware load failures in `sudo dmesg`. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
 - [ ] Power: on battery, no unusual drain or heat over a short idle period.
 
 ## M10. USB dock Ethernet (RTL8153)
@@ -43,11 +43,11 @@ Dock: hub `0a05:7211`, RTL8153 (`r8152`), webcam, HID receivers. The ASM1153
 disk (`uas`) is covered by the level A `usb-storage` check. Connect the dock
 after boot, then:
 
-- [ ] `lsusb` lists the RTL8153; `lsmod` (or `modules.builtin`) shows `r8152`
-  (or `cdc_ether`) bound to it.
-- [ ] `ip link` shows a new Ethernet interface, and it comes up with a cable
-  connected.
-- [ ] `ping -c 5 <gateway>` and `ping -c 5 1.1.1.1` report 0% loss.
+- [x] `lsusb` lists the RTL8153; `lsmod` (or `modules.builtin`) shows `r8152`
+  (or `cdc_ether`) bound to it. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
+- [x] `ip link` shows a new Ethernet interface, and it comes up with a cable
+  connected. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
+- [x] `ping -c 5 <gateway>` and `ping -c 5 1.1.1.1` report 0% loss. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
 
 Pass: every item holds. Fail: any item does not; record the `dmesg` lines and
 add the missing module to `keep-modules.list` if it is a module.
