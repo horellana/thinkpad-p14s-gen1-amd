@@ -32,8 +32,8 @@ smoke check already reports (module loaded, firmware messages) are not repeated.
 - [ ] Onboard Ethernet (r8169) has link when a cable is connected.
 - [ ] thinkpad_acpi: brightness, volume and mic-mute keys work; the webcam
   (uvcvideo) opens.
-- [ ] acpi-cpufreq: `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver`
-  names it, and frequencies change under load.
+- [x] acpi-cpufreq: `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver`
+  names it, and frequencies change under load. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
 - [x] No unexpected firmware load failures in `sudo dmesg`. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
 - [ ] Power: on battery, no unusual drain or heat over a short idle period.
 

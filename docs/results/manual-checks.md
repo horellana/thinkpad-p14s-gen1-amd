@@ -14,11 +14,11 @@ headphones paired by the user.
 |---|---|---|
 | Display (internal panel and external monitor) | PASS | `card0-eDP-1` and `card0-DP-2` connected; the user saw no corruption |
 | Wi-Fi (iwlwifi) | PASS (connects) | `wlp3s0` up with a DHCP address |
-| Bluetooth (btusb) | partial | `hci0` present, user paired the headphones; `bluetoothctl list` not run (not installed) |
+| Bluetooth (btusb) | PASS | `hci0` present; the user confirmed the headphones work; `bluetoothctl list` not run (not installed) |
 | Onboard Ethernet (r8169) | not checked | no cable on the onboard ports |
-| thinkpad_acpi keys | not checked | |
+| thinkpad_acpi keys | deferred | the user saw them work at a glance; not checked one by one |
 | Webcam (uvcvideo) | PASS (monitor's USB webcam) | opened in Google Meet by the user; internal webcam not checked |
-| acpi-cpufreq | partial | `scaling_driver` is `acpi-cpufreq`; frequency under load not checked |
+| acpi-cpufreq | PASS | driver `acpi-cpufreq`, governor schedutil (P-states 1.4/1.6/1.7 GHz plus boost). Mean of `scaling_cur_freq` over 16 CPUs, one sample each: idle 1748 MHz (1333–4181), after 10 s of one busy loop per CPU 2880 MHz (2877–2883), 5 s after the load 1423 MHz |
 | No firmware load failures | PASS | no firmware, amdgpu error or r8152 error lines in `sudo dmesg`; smoke check firmware PASS on 2026-12-05 |
 | Power on battery | not checked | |
 | M10: RTL8153 listed and bound | PASS | `lsusb`: `0bda:8153`; `enp7s0f4u1u4u1` driver `r8152` |
