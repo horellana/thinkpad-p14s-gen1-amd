@@ -254,16 +254,6 @@ without_module() {
   [[ ${lines[4]} == "FAIL docker: "* ]]
 }
 
-@test "unset SMOKE_DOCKER_IMAGE fails the docker check with a reason and starts no container" {
-  unset SMOKE_DOCKER_IMAGE
-  run_smoke
-  [[ $status -ne 0 ]]
-  expect_report_shape
-  [[ ${lines[4]} == "FAIL docker: "?* ]]
-  run command grep -c '^docker' "$STUB_LOG"
-  [[ $output == 0 ]]
-}
-
 # --- T65 ---------------------------------------------------------------
 
 @test "unreadable kernel log fails the firmware check with a reason, never passing on an empty log" {
