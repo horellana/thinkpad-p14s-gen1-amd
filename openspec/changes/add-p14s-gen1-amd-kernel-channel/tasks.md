@@ -38,10 +38,10 @@
 - [x] 6.1 Write `scripts/smoke-check.sh` (`kernel-verification` spec) (D11) with tests simulating a wrong `uname -r`, a firmware failure, a tolerated iwlwifi fallback, an unreadable kernel log and a cpufreq driver other than `acpi-cpufreq`; verify each case fails or passes as specified
 - [x] 6.2 Write `docs/manual-checks.md` (s2idle suspend, USB dock RTL8153 and ASM1153, hibernation once configured) with a pass criterion per check
 - [x] 6.3 Document in `docs/install.md` the channel declaration in guix-home (`home-channels-service-type`), `channels.lock` with `guix time-machine`, and the `(kernel ...)` change in `/etc/config.scm`; verify with `guix system build -L . <copy of config.scm>` that the documented configuration builds without initrd module errors
-- [ ] 6.4 The user publishes the channel, runs `guix pull` and reconfigures; verify the pull authenticates the channel and `scripts/smoke-check.sh` exits 0
+- [x] 6.4 The user publishes the channel, runs `guix pull` and reconfigures; verify the pull authenticates the channel and `scripts/smoke-check.sh` exits 0
 - [ ] 6.5 Complete `docs/manual-checks.md` on the machine and exercise the rollback once (previous GRUB generation and `guix system roll-back`); verify the system returns to nonguix's kernel
 - [ ] 6.6 Measure the custom kernel with the 1.1 protocol and verify `docs/results/comparison.md` contains both kernels with method and runs
-- [ ] 6.7 Make the smoke check's Docker check optional (`SKIP docker` when `SMOKE_DOCKER_IMAGE` is unset, exit code unaffected) and document in `docs/install.md` section 4 that nonguix's `linux-firmware` lacks `regulatory.db`, so the firmware list needs `wireless-regdb`; verify the tests fail first and pass afterwards, and that `scripts/smoke-check.sh` on the laptop reports `SKIP docker` and `PASS firmware`
+- [x] 6.7 Make the smoke check's Docker check optional (`SKIP docker` when `SMOKE_DOCKER_IMAGE` is unset, exit code unaffected) and document in `docs/install.md` section 4 that nonguix's `linux-firmware` lacks `regulatory.db`, so the firmware list needs `wireless-regdb`; verify the tests fail first and pass afterwards, and that `scripts/smoke-check.sh` on the laptop reports `SKIP docker` and `PASS firmware`
 
 ## 7. Automated VM verification and pipeline
 

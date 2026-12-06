@@ -105,8 +105,9 @@ Add `wireless-regdb` (from `(gnu packages linux)`, so add that module to
 `use-modules` if it is not there) to the firmware list: nonguix's
 `linux-firmware` does not ship `regulatory.db`, so cfg80211 logs "Direct
 firmware load for regulatory.db failed with error -2", the smoke check's
-firmware check fails and Wi-Fi stays on the world regulatory domain. That this
-fixes it after a reboot has not been verified yet. Remove or keep your
+firmware check fails and Wi-Fi stays on the world regulatory domain. With
+`wireless-regdb` the firmware check passes after a reboot
+(`docs/results/smoke-check.md`). Remove or keep your
 nonguix `linux` kernel import as you prefer; it is no longer used.
 
 Then:
