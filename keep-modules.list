@@ -69,3 +69,19 @@ usbhid
 
 # Disk encryption
 dm_crypt
+
+# QEMU/libvirt host: vhost networking and the NAT network's firewall rules
+# (libvirt 11 picks the nftables backend, iptables as a fallback)
+vhost_net
+nft_reject_inet
+nft_reject_ipv4
+nft_reject_ipv6
+nft_masq
+nft_nat
+iptable_mangle
+ip6table_mangle
+ip6table_filter
+ipt_REJECT
+ip6t_REJECT
+xt_CHECKSUM
+xt_comment
