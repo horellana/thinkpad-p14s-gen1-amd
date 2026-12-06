@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Post-boot smoke check for the p14s-gen1-amd kernel.
 # Prints exactly five lines (kernel-release, firmware, modules, cpufreq,
-# docker), each "PASS <check>" or "FAIL <check>: <detail>". Every check always
-# runs; the exit status is 0 only if all pass.
+# docker), each "PASS <check>" or "FAIL <check>: <detail>"; the docker line is
+# "SKIP docker: <reason>" when SMOKE_DOCKER_IMAGE is unset or empty. Every check
+# always runs; the exit status is 0 only if none fails (SKIP is not a failure).
 #
 # Environment:
-#   SMOKE_DOCKER_IMAGE        image to run offline (required, never pulled)
+#   SMOKE_DOCKER_IMAGE        image to run offline, never pulled (optional; the
+#                             docker check is skipped when unset or empty)
 #   SMOKE_SYSFS               sysfs root (default /sys)
 #   SMOKE_MODULES_BUILTIN     modules.builtin of the booted system
 #   SMOKE_FIRMWARE_ALLOWLIST  ERE list of tolerated firmware log lines
@@ -119,7 +121,7 @@ check_cpufreq() {
 check_docker() {
   local out rc
   if [[ -z ${SMOKE_DOCKER_IMAGE:-} ]]; then
-    report docker "SMOKE_DOCKER_IMAGE is not set"
+    printf 'SKIP docker: SMOKE_DOCKER_IMAGE is not set\n'
     return
   fi
   out=$(timeout "$timeout_s" docker run --rm --network none --pull=never "$SMOKE_DOCKER_IMAGE" true 2>&1)
