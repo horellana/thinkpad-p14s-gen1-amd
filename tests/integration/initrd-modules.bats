@@ -16,8 +16,12 @@ teardown() {
 }
 
 # initrd_modules: print the package's initrd modules, hyphens as underscores.
+# guix repl's stderr (e.g. Guile's "newer than compiled" notes when the channel
+# is also pulled) goes to a file so it does not leak into $output.
 initrd_modules() {
-  guix repl -L "$CHANNEL" "$FIX/print-initrd-modules.scm" | sed -n 's/^module: //p' | tr - _
+  set -o pipefail
+  guix repl -L "$CHANNEL" "$FIX/print-initrd-modules.scm" 2>"$BATS_TEST_TMPDIR/repl.err" |
+    sed -n 's/^module: //p' | tr - _
 }
 
 @test "the package's initrd modules cover the laptop boot path and the Guix test VM" {
