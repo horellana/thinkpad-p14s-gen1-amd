@@ -16,6 +16,15 @@ All in `.github/workflows/`. Every one has `permissions: contents: read`
   `unit`, `integration` and `slow`, each needing `authenticate`. Each runs
   `scripts/verify.sh --from S --to S` with `VERIFY_RESULTS_DIR` under
   `$RUNNER_TEMP` and uploads the TSV as an artifact. Nothing is committed.
+  `integration`, like `authenticate`, checks out with `fetch-depth: 0` and
+  creates a local `keyring` branch (`git fetch origin keyring:keyring`),
+  because `tests/integration/channel-auth.bats` clones the checkout and needs
+  `origin/keyring` and the full history in that clone. Its stage step sets
+  `BATS_TEST_TIMEOUT: 900`, so a hung integration test fails after 15 minutes
+  with its output instead of running into the 60-minute job timeout. The first
+  CI run hung in "the package builds from a channel pulled over file:// with
+  only the guix channel" (it runs `guix time-machine`); the cause is not yet
+  known.
   A PR whose commits are not signed by a key in `.guix-authorizations` fails
   `authenticate`, including any PR from a fork; the maintainer re-signs such
   commits before merging.
