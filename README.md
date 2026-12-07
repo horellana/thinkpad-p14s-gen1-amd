@@ -73,7 +73,9 @@ keep-modules.list        modules kept regardless of what modprobed-db saw
 trim.config              =y cuts applied when regenerating the defconfig
 manifest.scm             tools for tests (manifest-kernel.scm may add the slow-test tools)
 tests/                   bats: unit/, integration/, vm/, stubs/, fixtures/, helpers/
-docs/                    install, measurement, modprobed-db, manual-checks, results/
+ci/                      Guix pins and setup script for GitHub Actions (see docs/ci.md)
+.github/workflows/       ci.yml, kernel-watch.yml, build-spike.yml
+docs/                    install, ci, measurement, modprobed-db, manual-checks, results/
 openspec/                specs, design and tasks of the change
 ```
 
@@ -121,3 +123,18 @@ for VMs, so a default Guix `operating-system` and Guix test VMs build with it.
   and a failure fails the run. Containers are covered by the VM tests.
 - Manual (hardware the VMs cannot cover): `docs/manual-checks.md`.
 - Performance claims: only through `docs/measurement.md`; results in `docs/results/`.
+
+## CI
+
+GitHub Actions runs on pull requests to `master` and on pushes to `master`:
+channel authentication, then the `unit`, `integration` and `slow` stages of
+`scripts/verify.sh`, on a pinned Guix (`ci/channels.lock`). A daily job opens an
+issue when kernel.org publishes a newer stable kernel. The kernel build and the
+VM tests do not run in CI; they stay local (`scripts/verify.sh`).
+
+Topic branches merge straight into `master`. Merge locally (fast-forward or
+`git merge -S`) and push; do not use GitHub's merge buttons. Their commits are
+signed by GitHub's key, which `.guix-authorizations` does not list, so
+`guix pull` of the channel would fail authentication.
+
+Workflows, pins and repository settings: `docs/ci.md`.

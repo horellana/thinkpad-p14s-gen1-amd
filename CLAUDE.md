@@ -15,6 +15,10 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
 - `scripts/`: `update-linux.sh`, `regenerate-defconfig.sh`, `smoke-check.sh`,
   `verify.sh` (with `stages/`), `vm/` (level A and B VM tests),
   `firmware-allowlist.txt`.
+- `ci/` (Guix pins and setup for GitHub Actions: `channels.lock`,
+  `guix-install.lock`, `guix-release-keys.asc`, `setup-guix.sh`) and
+  `.github/workflows/` (`ci.yml`, `kernel-watch.yml`, `build-spike.yml`). Not
+  under `channel/`: `guix pull` of this channel compiles every `.scm` there.
 - `keys/` (kernel.org keyring; `keys/signatures/` holds the verified
   `linux-<version>.tar.sign` per version), `keep-modules.list`, `trim.config`,
   `manifest.scm`, `tests/`, `docs/`, `openspec/`.
@@ -100,6 +104,51 @@ does not commit or push.
 Input is the modprobed-db list plus `keep-modules.list`; `trim.config` holds the
 `=y` cuts. Collection is described in `docs/modprobed-db.md`. Do not hand-edit
 the defconfig.
+
+## Branches and merging
+
+Integration branch: master
+Production branch: master
+
+Topic branches (`feat/*`, `fix/*`, ...) merge straight into `master`, which is
+also the branch users `guix pull`. Merge locally (fast-forward, or
+`git merge -S`) and push yourself. Never use GitHub's merge buttons (merge
+commit, squash, rebase): those commits are signed by GitHub's web-flow key,
+which `.guix-authorizations` does not list, so `guix pull` of the channel
+breaks. Rebase the topic branch onto `master` first, so the tested PR head is
+what gets published.
+
+## CI (GitHub Actions)
+
+Details and maintainer settings: `docs/ci.md`.
+
+- `ci.yml` on pull requests to `master` and pushes to `master`: job
+  `authenticate` (`scripts/authenticate-channel.sh` on the PR head commit, not
+  GitHub's unsigned merge ref), then `unit`, `integration` and `slow`, each
+  through `scripts/verify.sh --from S --to S` with `VERIFY_RESULTS_DIR` under
+  `$RUNNER_TEMP`. The TSV is an artifact, never committed.
+- The kernel build and the VM tests are not in CI; run `scripts/verify.sh`
+  locally before merging a change to `channel/**`, the defconfig,
+  `keep-modules.list`, `trim.config` or the LLVM pin. Green CI alone is enough
+  to merge (accepted risk).
+- `kernel-watch.yml` (daily): opens a GitHub issue when kernel.org has a newer
+  stable release (`scripts/kernel-watch.sh`). It never runs `update-linux.sh`
+  and commits nothing.
+- `build-spike.yml` (manual only): tries the full-LTO build on a hosted runner
+  and records timings; never gates anything. Numbers go to
+  `docs/results/ci-build-spike.md` in a signed commit.
+- `ci/channels.lock` pins Guix for every CI job (`guix pull` into a job-local
+  profile). Bump it only in its own commit, with its own CI run, like the LLVM
+  pin; `guix weather` must show substitutes for `clang-23`, `lld-23` and
+  `llvm-23` at the new commit. `ci/guix-install.lock` and
+  `ci/guix-release-keys.asc` pin the Guix installer (tarball, installer
+  script, release keys); `ci/setup-guix.sh` verifies them.
+- Actions are pinned to full commit SHAs; `tests/unit/workflows.bats` enforces
+  that, least-privilege `permissions`, `timeout-minutes`, no
+  `pull_request_target`, no secrets, and a clean `actionlint`.
+- CI tests: `tests/unit/workflows.bats`, `ci-setup.bats`,
+  `authenticate-channel.bats`, `kernel-watch.bats`, `verify-ci.bats`
+  (fixtures under `tests/fixtures/`).
 
 ## Conventions
 
