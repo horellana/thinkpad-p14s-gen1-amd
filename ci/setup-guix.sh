@@ -3,14 +3,15 @@
 #
 # Reads ci/guix-install.lock (KEY=value lines) and ci/guix-release-keys.asc.
 # Downloads the binary tarball and its signature from $CI_GUIX_MIRROR
-# (default https://ftp.gnu.org/gnu/guix) and the installer from
-# GUIX_INSTALLER_URL, checks both SHA-256 sums and the tarball signature
-# (the signing key must be one of the three pinned fingerprints), runs the
-# installer with the tarball, then runs "guix pull" with ci/channels.lock into
-# a profile under $RUNNER_TEMP and puts that profile first on $GITHUB_PATH.
+# (default https://ftp.gnu.org/gnu/guix), checks the SHA-256 sums of the
+# tarball and of the vendored installer ci/vendor/guix-install.sh and the
+# tarball signature (the signing key must be one of the three pinned
+# fingerprints), runs the installer with the tarball, then runs "guix pull"
+# with ci/channels.lock into a profile under $RUNNER_TEMP and puts that profile
+# first on $GITHUB_PATH.
 #
-# Environment: CI_GUIX_LOCK, CI_GUIX_KEYS, CI_GUIX_MIRROR, RUNNER_TEMP (or
-# TMPDIR), GITHUB_PATH. Nothing is written into the repository.
+# Environment: CI_GUIX_LOCK, CI_GUIX_KEYS, CI_GUIX_INSTALLER, CI_GUIX_MIRROR,
+# RUNNER_TEMP (or TMPDIR), GITHUB_PATH. Nothing is written into the repository.
 set -euo pipefail
 
 die() {
@@ -21,12 +22,14 @@ die() {
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 lock=${CI_GUIX_LOCK:-$repo/ci/guix-install.lock}
 keys=${CI_GUIX_KEYS:-$repo/ci/guix-release-keys.asc}
+installer=${CI_GUIX_INSTALLER:-$repo/ci/vendor/guix-install.sh}
 channels=$repo/ci/channels.lock
 mirror=${CI_GUIX_MIRROR:-https://ftp.gnu.org/gnu/guix}
 mirror=${mirror%/}
 
 [[ -f "$lock" ]] || die "missing lock file $lock"
 [[ -f "$keys" ]] || die "missing key file $keys"
+[[ -f "$installer" ]] || die "missing installer $installer"
 [[ -f "$channels" ]] || die "missing channels file $channels"
 github_path=${GITHUB_PATH:-}
 [[ -n "$github_path" ]] || die "GITHUB_PATH is not set"
@@ -44,7 +47,6 @@ lock_value() {
 
 tarball=$(lock_value GUIX_TARBALL)
 tarball_sha256=$(lock_value GUIX_TARBALL_SHA256)
-installer_url=$(lock_value GUIX_INSTALLER_URL)
 installer_sha256=$(lock_value GUIX_INSTALLER_SHA256)
 lock_value GUIX_INSTALLER_COMMIT >/dev/null
 pinned=()
@@ -73,12 +75,12 @@ check_sha256() {
     die "SHA-256 mismatch for $3: expected $2, got $got"
 }
 
+check_sha256 "$installer" "$installer_sha256" "$installer"
+
 fetch "$mirror/$tarball" "$work/$tarball"
 fetch "$mirror/$tarball.sig" "$work/$tarball.sig"
-fetch "$installer_url" "$work/guix-install.sh"
 
 check_sha256 "$work/$tarball" "$tarball_sha256" "$tarball"
-check_sha256 "$work/guix-install.sh" "$installer_sha256" "$installer_url"
 
 gpg --batch --quiet --import "$keys" 2>/dev/null || die "cannot import $keys"
 status=$(gpg --batch --status-fd 1 --verify "$work/$tarball.sig" "$work/$tarball" 2>/dev/null || true)
@@ -100,7 +102,7 @@ done
 # The installer asks three questions; answer them with the defaults.
 # "yes" gets SIGPIPE when the installer stops reading.
 export GUIX_BINARY_FILE_NAME="$work/$tarball"
-yes '' | sudo -E bash "$work/guix-install.sh" || [[ "${PIPESTATUS[1]}" -eq 0 ]] ||
+yes '' | sudo -E bash "$installer" || [[ "${PIPESTATUS[1]}" -eq 0 ]] ||
   die "the Guix installer failed"
 
 profile=$base/guix-profile/guix
