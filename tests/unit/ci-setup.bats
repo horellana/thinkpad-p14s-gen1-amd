@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# ci/setup-guix.sh installs a pinned Guix from a verified tarball and installer
+# ci/setup-guix.sh installs a pinned Guix from a verified tarball and a vendored
+# installer (ci/vendor/guix-install.sh, never downloaded)
 # and pulls the pinned channels; ci/channels.lock, ci/guix-install.lock and
 # ci/guix-release-keys.asc are the pins. Fixtures: tests/fixtures/ci-setup/.
 
@@ -71,11 +72,12 @@ assert_nothing_installed() {
   [[ "$stderr" =~ [Mm]ismatch ]]
 }
 
-@test "CI-T4 an installer checksum mismatch stops before the installer runs" {
-  cs_lock_set GUIX_INSTALLER_SHA256 "$(printf 'f%.0s' {1..64})"
+@test "CI-T4 a tampered vendored installer stops before the installer runs" {
+  echo "# tampered" >>"$CS_INSTALLER"
   cs_run
   assert_nothing_installed
-  [[ -n "$stderr" ]]
+  [[ "$stderr" =~ [Mm]ismatch ]]
+  [[ "$stderr" == *guix-install.sh* ]]
 }
 
 @test "CI-T5 a valid signature by an unpinned key is rejected" {
@@ -117,18 +119,25 @@ assert_nothing_installed() {
   [[ "$stderr" == *"$CI_GUIX_MIRROR/$CS_TARBALL"* ]]
 }
 
-@test "CI-T10 every curl call has a maximum time" {
+@test "CI-T10 exactly two curl calls, tarball and signature, each with a maximum time" {
   cs_run
   [[ "$status" -eq 0 ]]
-  local n=0 line
+  local n=0 line saw_tar=0 saw_sig=0
   while IFS= read -r line; do
     n=$((n + 1))
     [[ "$line" =~ (^|\ )(--max-time|-m)\  ]] || {
       echo "no max time: $line" >&2
       return 1
     }
+    [[ "$line" != *codeberg* ]] || {
+      echo "call to codeberg: $line" >&2
+      return 1
+    }
+    [[ "$line" == *"$CS_TARBALL.sig"* ]] && saw_sig=1
+    [[ "$line" == *"$CS_TARBALL" ]] && saw_tar=1
   done < <(command grep '^curl ' "$STUB_LOG")
-  [[ "$n" -ge 3 ]]
+  [[ "$n" -eq 2 ]]
+  [[ "$saw_tar" -eq 1 && "$saw_sig" -eq 1 ]]
 }
 
 @test "CI-T11 a lock without the installer checksum fails before any download" {
@@ -171,7 +180,7 @@ assert_nothing_installed() {
   [[ "$flat" == *'"BBB0 2DDF 2CEA F6A8 0D1D E643 A2A0 6DF2 A33A 54FA"'* ]]
 }
 
-@test "CI-T15 ci/guix-install.lock pins tarball, installer and three release keys" {
+@test "CI-T15 ci/guix-install.lock pins tarball, vendored installer and three release keys" {
   local f="$REPO_ROOT/ci/guix-install.lock" k v commit
   [[ -f "$f" ]]
   [[ "$(cs_lock_value "$f" GUIX_TARBALL)" =~ ^guix-binary-[0-9][0-9A-Za-z.+-]*\.x86_64-linux\.tar\.xz$ ]]
@@ -180,12 +189,29 @@ assert_nothing_installed() {
   done
   commit=$(cs_lock_value "$f" GUIX_INSTALLER_COMMIT)
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-  v=$(cs_lock_value "$f" GUIX_INSTALLER_URL)
-  [[ "$v" == https://* && "$v" == *"$commit"* ]]
+  if command grep -q '^GUIX_INSTALLER_URL=' "$f"; then
+    echo "lock still has GUIX_INSTALLER_URL" >&2
+    return 1
+  fi
   [[ "$(for k in 1 2 3; do
     v=$(cs_lock_value "$f" "GUIX_KEY_FINGERPRINT_$k")
     [[ "$v" =~ ^[0-9A-Fa-f]{40}$ ]] && echo "${v^^}"
   done | sort -u | wc -l)" -eq 3 ]]
+}
+
+@test "CI-T15c the vendored installer matches the lock checksum and its signing keys match the lock" {
+  local lock="$REPO_ROOT/ci/guix-install.lock" inst="$REPO_ROOT/ci/vendor/guix-install.sh"
+  local got expected k
+  [[ -f "$inst" ]]
+  got=$(sha256sum "$inst")
+  [[ "${got%% *}" == "$(cs_lock_value "$lock" GUIX_INSTALLER_SHA256)" ]]
+  expected=$(for k in 1 2 3; do
+    cs_lock_value "$lock" "GUIX_KEY_FINGERPRINT_$k" | tr '[:lower:]' '[:upper:]'
+  done | sort)
+  got=$(sed -n '/^GPG_SIGNING_KEYS=(/,/^)/p' "$inst" |
+    command grep -oE '\b[0-9A-Fa-f]{40}\b' | tr '[:lower:]' '[:upper:]' | sort)
+  [[ "$(printf '%s\n' "$got" | wc -l)" -eq 3 ]]
+  [[ "$got" == "$expected" ]]
 }
 
 @test "CI-T15b ci/guix-release-keys.asc holds exactly the pinned fingerprints" {

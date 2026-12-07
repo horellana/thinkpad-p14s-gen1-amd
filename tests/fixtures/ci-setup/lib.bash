@@ -4,8 +4,8 @@
 #
 # Lock file format used here (and expected of the real ci/guix-install.lock):
 # plain KEY=value lines with keys GUIX_TARBALL, GUIX_TARBALL_SHA256,
-# GUIX_INSTALLER_URL, GUIX_INSTALLER_SHA256, GUIX_INSTALLER_COMMIT and
-# GUIX_KEY_FINGERPRINT_1..3.
+# GUIX_INSTALLER_SHA256, GUIX_INSTALLER_COMMIT and GUIX_KEY_FINGERPRINT_1..3.
+# The installer is a vendored local file (CI_GUIX_INSTALLER), never a URL.
 
 CS_FIXTURES="$REPO_ROOT/tests/fixtures/ci-setup"
 CS_TARBALL=guix-binary-1.5.0.x86_64-linux.tar.xz
@@ -60,7 +60,6 @@ cs_write_lock() {
   {
     echo "GUIX_TARBALL=$CS_TARBALL"
     echo "GUIX_TARBALL_SHA256=${tar_sha%% *}"
-    echo "GUIX_INSTALLER_URL=file://$CS_INSTALLER"
     echo "GUIX_INSTALLER_SHA256=${inst_sha%% *}"
     echo "GUIX_INSTALLER_COMMIT=0123456789abcdef0123456789abcdef01234567"
     echo "GUIX_KEY_FINGERPRINT_1=$(cs_fpr "$BATS_FILE_TMPDIR/key$1")"
@@ -110,6 +109,7 @@ cs_setup() {
   export CI_GUIX_MIRROR="file://$CS_MIRROR"
   export CI_GUIX_LOCK="$CS_REPO/ci/guix-install.lock"
   export CI_GUIX_KEYS="$CS_REPO/ci/guix-release-keys.asc"
+  export CI_GUIX_INSTALLER="$CS_INSTALLER"
 
   { echo "fixture guix binary tarball"; head -c 4096 /dev/urandom; } >"$CS_MIRROR/$CS_TARBALL"
   cs_sign "$BATS_FILE_TMPDIR/keyA" "$CS_MIRROR/$CS_TARBALL" "$CS_MIRROR/$CS_TARBALL.sig"
