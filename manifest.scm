@@ -5,4 +5,6 @@
  '("bats" "bash" "coreutils" "findutils" "grep" "sed" "gawk" "diffutils"
    "tar" "xz" "gzip" "jq" "curl" "gnupg" "git" "shellcheck" "cpio" "kmod"
    ;; tests/vm boots the kernel under QEMU/KVM; do not rely on a system-wide qemu
-   "qemu"))
+   "qemu"
+   ;; workflow checks (tests/unit/workflows.bats): YAML reader and linter
+   "actionlint" "yq"))
