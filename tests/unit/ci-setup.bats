@@ -208,7 +208,7 @@ assert_nothing_installed() {
   expected=$(for k in 1 2 3; do
     cs_lock_value "$lock" "GUIX_KEY_FINGERPRINT_$k" | tr '[:lower:]' '[:upper:]'
   done | sort)
-  got=$(sed -n '/^GPG_SIGNING_KEYS=(/,/^)/p' "$inst" |
+  got=$(command grep -E '^GPG_SIGNING_KEYS\[' "$inst" |
     command grep -oE '\b[0-9A-Fa-f]{40}\b' | tr '[:lower:]' '[:upper:]' | sort)
   [[ "$(printf '%s\n' "$got" | wc -l)" -eq 3 ]]
   [[ "$got" == "$expected" ]]
