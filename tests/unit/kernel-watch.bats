@@ -314,6 +314,23 @@ line2"
   assert_no_issue_created
 }
 
+@test "CI-T38b an existing title is found even when the issue list exceeds the pipe buffer" {
+  for st in open closed; do
+    printf '%s\t1\tlinux 7.3.7 available\t\n' "$st" >"$GH_STUB_ISSUES"
+    awk -v pad="$(printf 'x%.0s' $(seq 1 100))" \
+      'BEGIN { for (n = 2; n <= 3001; n++) printf "open\t%d\tunrelated issue %d %s\t\n", n, n, pad }' \
+      >>"$GH_STUB_ISSUES"
+    [[ "$(wc -c <"$GH_STUB_ISSUES")" -gt 200000 ]]
+    for run_no in 1 2 3 4 5; do
+      : >"$STUB_LOG"
+      watch new-patch.json
+      echo "state=$st run=$run_no status=$status creates=$(create_calls)"
+      [[ "$status" -eq 0 ]]
+      assert_no_issue_created
+    done
+  done
+}
+
 # ---------------------------------------------------------------- failures
 
 @test "CI-T39 a failing issue list fails the run without creating issues" {
