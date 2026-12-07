@@ -59,12 +59,21 @@ from any issue about the packaged series.
 
 ### Requirement: No duplicate issues
 
-The watch SHALL NOT open an issue when an open issue with exactly the same
-title already exists.
+The watch SHALL NOT open an issue when an issue with exactly the same title
+already exists, whether open or closed. Closing an issue without updating
+records the decision to skip that release or series.
 
 #### Scenario: Repeated daily runs
 - **WHEN** the watch runs on two consecutive days and no new release appeared in between
-- **THEN** exactly one open issue with that title exists
+- **THEN** exactly one issue with that title exists
+
+#### Scenario: Release skipped by the maintainer
+- **WHEN** the issue `linux 7.3.7 available` was closed and 7.3.7 is still the newest release of the series
+- **THEN** the watch opens no issue
+
+#### Scenario: Similar title
+- **WHEN** an issue titled `linux 7.3.70 available` exists and 7.3.7 is the newest release
+- **THEN** the watch opens `linux 7.3.7 available`
 
 ### Requirement: Watch never changes the repository
 

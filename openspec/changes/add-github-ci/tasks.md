@@ -2,9 +2,9 @@
 
 ## 1. Pinned Guix for CI
 
-- [ ] 1.1 Add `actionlint` to `manifest.scm` and verify `guix shell -m manifest.scm -- actionlint -version` prints 1.7.7 or newer
+- [ ] 1.1 Add `actionlint` and `yq` to `manifest.scm` and verify `guix shell -m manifest.scm -- actionlint -version` prints 1.7.7 or newer and `yq --version` names mikefarah
 - [ ] 1.2 Write `ci/channels.lock` with only the `guix` channel (commit and introduction) at the Guix commit the maintainer uses; verify `guix weather` for that commit reports substitutes for `clang-23`, `lld-23` and `llvm-23`, and `guix pull --channels=ci/channels.lock --profile=<tmp>` succeeds locally; record both outputs in the commit message
-- [ ] 1.3 Write `ci/guix-install.lock` (tarball name and SHA-256, installer commit, raw URL and SHA-256, three release-key fingerprints) after confirming the codeberg raw URL of `etc/guix-install.sh` at the pinned commit; verify the hashes with `sha256sum` on downloaded copies
+- [ ] 1.3 Write `ci/guix-install.lock` (tarball name and SHA-256, installer commit, raw URL and SHA-256, three release-key fingerprints) and `ci/guix-release-keys.asc` with exactly those three public keys, after confirming the codeberg raw URL of `etc/guix-install.sh` at the pinned commit; verify the hashes with `sha256sum` on downloaded copies and that the three fingerprints equal the ones hard-coded in the downloaded installer
 - [ ] 1.4 Write the setup script in `ci/` (D2: timed downloads, both SHA-256 checks, `VALIDSIG` against the pinned fingerprints, installer run with `GUIX_BINARY_FILE_NAME`, `guix pull` into a profile put first on `PATH`); unit tests with stubbed downloads cover a tampered tarball, a tampered installer, a signature by an unpinned key and the success path, and shellcheck passes
 
 ## 2. Channel authentication script
@@ -18,7 +18,7 @@
 
 ## 4. Kernel release watch
 
-- [ ] 4.1 Write `scripts/kernel-watch.sh` (D5) with an overridable releases URL and explicit timeouts; unit tests with fixture `releases.json` files and a stub `gh` cover each scenario in `specs/kernel-release-watch/spec.md` (new stable, up to date, new series, mainline RC only, end of life or unlisted, duplicate title, unreachable URL, bad format); shellcheck passes
+- [ ] 4.1 Write `scripts/kernel-watch.sh` (D5) with an overridable releases URL and explicit timeouts; unit tests with fixture `releases.json` files and a stub `gh` cover each scenario in `specs/kernel-release-watch/spec.md` (new stable, up to date, new series, mainline RC only, end of life or unlisted, duplicate title, unreachable URL, bad format, closed issue with the same title, similar title); shellcheck passes
 - [ ] 4.2 Write `.github/workflows/kernel-watch.yml` (daily schedule and `workflow_dispatch`, `issues: write` on its job only, `timeout-minutes: 10`); verify `workflows.bats` passes
 
 ## 5. Build measurement spike

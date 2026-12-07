@@ -66,13 +66,15 @@ commit, plus its introduction, so the pull is authenticated. It is outside
 ### D2. Guix installer inputs are pinned and verified in the repository
 
 `ci/guix-install.lock` (shell-readable `KEY=value` lines) holds: the release
-tarball file name and SHA-256, the installer script's Guix commit and
-SHA-256, and the three release-key fingerprints. A setup script in `ci/`:
+tarball file name and SHA-256, the installer script's Guix commit, URL and
+SHA-256, and the three release-key fingerprints. The three public keys are
+committed as `ci/guix-release-keys.asc` (offline, reviewable; a test checks it
+holds exactly the pinned fingerprints). The setup script, `ci/setup-guix.sh`:
 
 1. downloads the tarball, its `.sig` and the installer script, each with an
    explicit timeout;
 2. checks both SHA-256 values; a mismatch stops the job;
-3. imports the release keys and requires `gpg --status-fd` to report
+3. imports `ci/guix-release-keys.asc` into a private keyring and requires `gpg --status-fd` to report
    `VALIDSIG` with one of the pinned fingerprints, closing the "any key in the
    keyring" gap of the installer's own check;
 4. runs the installer with `GUIX_BINARY_FILE_NAME` and `yes ''`.
@@ -116,8 +118,10 @@ the maintainer before merging, so this failure is intended.
 `update-linux.sh`) and `%linux-version` from `linux.scm`, and prints at most
 two lines. `stable <x.y.z>` means a newer release of the packaged `x.y`
 series exists. `series <x.y>` means a stable series newer than the packaged
-one exists. It calls `gh` to create an issue per line, unless an open issue
-with exactly the same title already exists (titles:
+one exists. It calls `gh` to create an issue per line, unless an issue (open or
+closed) with exactly the same title already exists; a closed issue means the
+maintainer chose to skip it. The script lists issues with `--state all` and a
+limit high enough not to miss a match, and compares titles itself (titles:
 `linux <x.y.z> available`, `linux series <x.y> available`). The `gh` CLI is
 preinstalled on the runner; tests use a stub `gh` on `PATH` and a fixture
 `releases.json`. The job has `issues: write`, every other job and workflow
@@ -138,7 +142,9 @@ A unit test (`tests/unit/workflows.bats`) fails when any workflow:
   `GITHUB_TOKEN`;
 - does not pass `actionlint`.
 
-`actionlint` comes from `manifest.scm` (Guix has `actionlint` 1.7.7). Timeouts:
+`actionlint` and `yq` (mikefarah) come from `manifest.scm` (Guix has
+`actionlint` 1.7.7 and `yq` 4.53.3); the structural rules read the YAML with
+`yq` instead of text matching, so workflow formatting stays free. Timeouts:
 `authenticate` 30, `unit` 45, `integration` 60, `slow` 90, `kernel-watch` 10,
 `build-spike` 350 minutes (under the 6-hour hosted limit, so the job reports
 instead of being killed). These are starting values; the first runs adjust
@@ -150,7 +156,9 @@ them. `concurrency` cancels superseded runs of the same PR.
 `/proc/cpuinfo` model name and flags, `free -b`, `df` and whether `/dev/kvm`
 exists and opens. It then runs `scripts/verify.sh --from build --to
 post-build` under `/usr/bin/time -v`, plus `df` again, and uploads all of it
-as an artifact. It never fails the repository's status: a timeout or out of
+as an artifact. The build step has its own `timeout-minutes` (330), below
+the job's 350, so the `if: always()` upload still runs when the build runs
+out of time. It never fails the repository's status: a timeout or out of
 memory is itself the measurement. The maintainer writes the numbers to
 `docs/results/ci-build-spike.md` in a signed commit. It runs only after the
 LLVM 23 / full-LTO change is on `master`.
