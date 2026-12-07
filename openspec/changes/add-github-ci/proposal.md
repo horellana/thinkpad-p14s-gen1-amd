@@ -14,8 +14,10 @@ time is not measured yet.
 
 ## What Changes
 
-- New `ci/channels.lock` pinning the `guix` channel. Every CI job runs Guix
-  through `guix time-machine -C ci/channels.lock`. The first pin is the Guix
+- New `ci/channels.lock` pinning the `guix` channel. Every CI job runs the
+  Guix revision it names, so the `guix` that the stages call is the pinned
+  one. Guix is installed with the official installer from a pinned, verified
+  release tarball. The first pin is the Guix
   commit the maintainer already uses, accepted only if `guix weather` shows
   substitutes for `clang-23`, `lld-23` and `llvm-23`. The pin is bumped only in
   its own commit.
