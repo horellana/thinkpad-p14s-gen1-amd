@@ -74,7 +74,7 @@ while read -r kind version note; do
       ;;
   esac
   echo "$kind $version"
-  if ! printf '%s\n' "$issues" | command grep -qxF -- "$title"; then
+  if ! command grep -qxF -- "$title" <<<"$issues"; then
     gh issue create --title "$title" --body "$body" >/dev/null || {
       echo "error: cannot create issue: $title" >&2
       rc=1
