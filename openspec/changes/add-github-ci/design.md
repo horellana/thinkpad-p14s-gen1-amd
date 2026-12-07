@@ -66,14 +66,19 @@ commit, plus its introduction, so the pull is authenticated. It is outside
 ### D2. Guix installer inputs are pinned and verified in the repository
 
 `ci/guix-install.lock` (shell-readable `KEY=value` lines) holds: the release
-tarball file name and SHA-256, the installer script's Guix commit, URL and
-SHA-256, and the three release-key fingerprints. The three public keys are
+tarball file name and SHA-256, the installer script's Guix commit and
+SHA-256, and the three release-key fingerprints. The installer itself is
+committed as `ci/vendor/guix-install.sh`, a byte-identical copy of
+`etc/guix-install.sh` at the pinned commit: codeberg.org truncated or reset
+its raw downloads repeatedly while the pin was written, so fetching it in every
+job would make CI fail for network reasons. The three public keys are
 committed as `ci/guix-release-keys.asc` (offline, reviewable; a test checks it
 holds exactly the pinned fingerprints). The setup script, `ci/setup-guix.sh`:
 
-1. downloads the tarball, its `.sig` and the installer script, each with an
+1. downloads the tarball and its `.sig` from ftp.gnu.org, each with an
    explicit timeout;
-2. checks both SHA-256 values; a mismatch stops the job;
+2. checks the SHA-256 of the tarball and of the vendored installer; a
+   mismatch stops the job before the installer runs;
 3. imports `ci/guix-release-keys.asc` into a private keyring and requires `gpg --status-fd` to report
    `VALIDSIG` with one of the pinned fingerprints, closing the "any key in the
    keyring" gap of the installer's own check;
@@ -184,8 +189,12 @@ it and still breaks `guix pull`.
 - [14 GB disk is too small for `slow` (store + kernel source + LLVM 23)] → the
   first CI run records `df`; if it fails, free runner space (remove preinstalled
   SDKs) in the setup script, as a measured follow-up.
-- [The pinned tarball or installer disappears or moves upstream] → the
-  download fails loudly with its URL; bump the pin in its own commit.
+- [The pinned tarball disappears or moves upstream] → the download fails
+  loudly with its URL; bump the pin in its own commit.
+- [The vendored installer goes stale] → it is replaced only together with the
+  installer commit and SHA-256 in `ci/guix-install.lock`, in its own commit,
+  copied from the pinned commit and checked with `cmp` against a Guix
+  checkout.
 - [`ci/channels.lock` drifts behind what users `guix pull`] → bump it in its
   own commit with a full CI run, like the LLVM pin; the watch job does not
   cover this.

@@ -16,7 +16,9 @@ heavy commands. Reuse `tests/helpers/common.bash` (`common_setup`,
 - `ci/setup-guix.sh`: reads `CI_GUIX_LOCK` (lock file path, default
   `ci/guix-install.lock`), `CI_GUIX_MIRROR` (base URL of tarball and `.sig`;
   `file://` in tests), `CI_GUIX_KEYS` (default `ci/guix-release-keys.asc`),
-  `RUNNER_TEMP`, `GITHUB_PATH`. The lock carries the installer URL. Downloads
+  `RUNNER_TEMP`, `GITHUB_PATH`, `CI_GUIX_INSTALLER` (default
+  `ci/vendor/guix-install.sh`; revision 2: the installer is vendored, never
+  downloaded, and its SHA-256 is still checked). Downloads
   with curl and `--max-time`. If it calls `sudo`, tests put a pass-through
   `sudo` stub on PATH. Private GNUPGHOME for verification.
 - `scripts/authenticate-channel.sh [DIR]` (default `.`): reads `DIR/README.md`
@@ -69,7 +71,7 @@ heavy commands. Reuse `tests/helpers/common.bash` (`common_setup`,
   `channel/`.
 - T15 must: real `ci/guix-install.lock`: all keys; tarball name
   `guix-binary-<ver>.x86_64-linux.tar.xz`; two 64-hex SHA-256; 40-hex installer
-  commit; https installer URL containing that commit; exactly three distinct
+  commit; no installer URL key (revision 2); exactly three distinct
   40-hex fingerprints.
 - T15b must: real `ci/guix-release-keys.asc` holds exactly the three pinned
   fingerprints (gpg --show-keys in a private GNUPGHOME).
@@ -226,3 +228,16 @@ doc content beyond ASCII; single README parser (reviewer reads the code).
 2. Release public keys are committed as `ci/guix-release-keys.asc`.
 3. The spike build step has its own timeout below the job's (T73 is must).
 4. Any issue with the same title, open or closed, suppresses a new one.
+
+## Revision 2 (vendored installer, maintainer decision)
+
+- T4 must: the vendored installer's SHA-256 differs from the pin: nonzero,
+  installer never executed, no pull.
+- T10 must: curl is called only for the tarball and its `.sig` (two calls on
+  success), each with `--max-time`; nothing is fetched from codeberg.org.
+- T15c must: real `ci/vendor/guix-install.sh` exists and its SHA-256 equals
+  `GUIX_INSTALLER_SHA256` in the real lock; its `GPG_SIGNING_KEYS`
+  fingerprints equal the lock's three fingerprints.
+- T77 excludes `ci/vendor/` from shellcheck and the bare-grep check (upstream
+  file, kept byte-identical), but not from the ASCII check if it is ASCII;
+  otherwise it is excluded and the exclusion is named in the test.
