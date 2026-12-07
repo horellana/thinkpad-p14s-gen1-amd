@@ -203,6 +203,13 @@ it and still breaks `guix pull`.
 - [The PR head is tested, not the merge with `master`] → topic branches are
   rebased onto `master` and merged by fast-forward, so the head is what gets
   published.
+- [The `authenticate` check runs code from the PR itself: the workflow,
+  `scripts/authenticate-channel.sh` and the README introduction it reads can
+  all be changed by the PR, so a PR can still pass] → it is an early warning,
+  not a security boundary. Users are protected by `guix pull` authenticating
+  against the introduction they configured, and by the maintainer reviewing and
+  merging locally with signed commits. Reading the introduction from `master`
+  would not close the gap, because the PR can also edit `ci.yml`.
 - [Accepted, from the proposal: green CI is enough to merge, so channel
   changes may be published without a build or VM boot.]
 

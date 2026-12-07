@@ -27,6 +27,15 @@ All in `.github/workflows/`. Every one has `permissions: contents: read`
   `update-linux.sh`; update the kernel locally with that script.
 - `build-spike.yml`: manual only. See "Build spike".
 
+The `authenticate` check is an early warning, not a security boundary. On a
+pull request the workflow, `scripts/authenticate-channel.sh` and the README
+introduction it reads all come from the PR itself, so a PR can change the
+introduction or remove the step and still pass. What protects users is
+`guix pull` authenticating against the introduction they configured, plus the
+maintainer reviewing and merging locally with signed commits. Reading the
+introduction from `master` would not help, because the PR can also edit
+`ci.yml`.
+
 The kernel build and the VM tests are not in CI. The hosted runner has 4 vCPU,
 16 GB RAM, 14 GB disk and a 6-hour job limit, and its CPU model is not
 documented. Run `scripts/verify.sh` locally for those.
