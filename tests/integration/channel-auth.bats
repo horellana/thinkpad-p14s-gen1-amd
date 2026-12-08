@@ -41,21 +41,19 @@ authenticate_head() {
   guix git authenticate -r "$CLONE" --end="$end" "$1" "$2"
 }
 
-@test "the introduction published in README.md authenticates the repository history" {
+@test "CI-T20 the script authenticates a clone with the introduction published in README.md" {
   [ -f "$REPO_ROOT/README.md" ] || skip "README.md is absent: the make-channel-introduction snippet has not been written yet"
-  local snippet commit fpr
+  local snippet fpr
   snippet=$(command grep -A8 'make-channel-introduction' "$REPO_ROOT/README.md")
   [ -n "$snippet" ]
-  commit=$(printf '%s\n' "$snippet" | command grep -oE '[0-9a-f]{40}' | head -n1)
   fpr=$(printf '%s\n' "$snippet" | tr '\n' ' ' | sed -n 's/.*openpgp-fingerprint[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-  [ -n "$commit" ]
   [ -n "$fpr" ]
   # The fingerprint must be one the repository itself authorizes.
   squash() { tr -d ' \n' <<<"$1"; }
   [[ "$(tr -d ' \n' <"$REPO_ROOT/.guix-authorizations")" == *"$(squash "$fpr")"* ]]
   git clone -q "$REPO_ROOT" "$CLONE"
   git -C "$CLONE" branch keyring origin/keyring
-  run authenticate_head "$commit" "$fpr"
+  run bash "$REPO_ROOT/scripts/authenticate-channel.sh" "$CLONE"
   [ "$status" -eq 0 ]
 }
 
@@ -91,4 +89,59 @@ authenticate_head() {
   [ "$(GNUPGHOME="$OTHER_KEY_HOME" git -C "$CLONE" log -1 --format=%G?)" != N ]
   run authenticate_head "$INTRO_COMMIT" "$INTRO_FPR"
   [ "$status" -ne 0 ]
+}
+
+# make_script_clone: clone at the signed introduction commit with the README
+# snippet in the working tree (untracked, so history stays the signed one) and
+# the local keyring branch.
+make_script_clone() {
+  make_clone
+  cat >"$CLONE/README.md" <<README
+(make-channel-introduction
+  "$INTRO_COMMIT"
+  (openpgp-fingerprint
+   "$INTRO_FPR"))
+README
+}
+
+@test "CI-T21 the script fails on an unsigned commit at HEAD and mentions the signature" {
+  make_script_clone
+  run bash "$REPO_ROOT/scripts/authenticate-channel.sh" "$CLONE"
+  [ "$status" -eq 0 ]
+  git -C "$CLONE" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false \
+    commit -q --allow-empty -m "unsigned change"
+  run bash "$REPO_ROOT/scripts/authenticate-channel.sh" "$CLONE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"signature"* ]]
+}
+
+@test "CI-T22 the script fails on a commit signed by an unauthorized key" {
+  make_script_clone
+  run bash "$REPO_ROOT/scripts/authenticate-channel.sh" "$CLONE"
+  [ "$status" -eq 0 ]
+  local keyid
+  keyid=$(GNUPGHOME="$OTHER_KEY_HOME" gpg --batch --list-keys --with-colons |
+    awk -F: '/^fpr/ {print $10; exit}')
+  [ -n "$keyid" ]
+  GNUPGHOME="$OTHER_KEY_HOME" git -C "$CLONE" -c user.name=test -c user.email=test@example.invalid \
+    -c user.signingkey="$keyid" -c gpg.program=gpg \
+    commit -q -S --allow-empty -m "signed by a stranger"
+  [ "$(GNUPGHOME="$OTHER_KEY_HOME" git -C "$CLONE" log -1 --format=%G?)" != N ]
+  run bash "$REPO_ROOT/scripts/authenticate-channel.sh" "$CLONE"
+  [ "$status" -ne 0 ]
+}
+
+@test "CI-T23 the script fails naming keyring when the clone has no local keyring branch" {
+  git clone -q "$REPO_ROOT" "$CLONE"
+  git -C "$CLONE" checkout -q -B work "$INTRO_COMMIT"
+  [ -z "$(git -C "$CLONE" branch --list keyring)" ]
+  cat >"$CLONE/README.md" <<README
+(make-channel-introduction
+  "$INTRO_COMMIT"
+  (openpgp-fingerprint
+   "$INTRO_FPR"))
+README
+  run bash "$REPO_ROOT/scripts/authenticate-channel.sh" "$CLONE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"keyring"* ]]
 }

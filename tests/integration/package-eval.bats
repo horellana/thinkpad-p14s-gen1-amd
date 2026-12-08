@@ -100,8 +100,14 @@ SCM
     printf ')\n'
   } >"$TEST_ROOT/channels.scm"
   export XDG_CACHE_HOME="$REAL_XDG_CACHE_HOME"
-  run guix time-machine -C "$TEST_ROOT/channels.scm" --disable-authentication -- \
-    build -d "$PKG"
+  # timeout kills guix itself, below CI's BATS_TEST_TIMEOUT (900 s): bats'
+  # own timeout leaves the child holding run's output pipe, and the job hangs.
+  run timeout -k 30 780 guix time-machine -C "$TEST_ROOT/channels.scm" \
+    --disable-authentication -- build -d "$PKG"
+  if [ "$status" -ne 0 ]; then
+    echo "time-machine exited with status $status (124: killed after 780 s):"
+    echo "$output"
+  fi
   [ "$status" -eq 0 ]
   [[ "${lines[-1]}" == /gnu/store/*.drv ]]
 }

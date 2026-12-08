@@ -3,8 +3,8 @@
 ## 1. Prerequisites and spikes
 
 - [ ] 1.1 Confirm `add-p14s-gen1-amd-kernel-channel` is archived (its specs are in `openspec/specs/`) and its task 6.6 GCC measurement exists; verify with `openspec list --specs` and `docs/results/comparison.md`
-- [ ] 1.2 Choose the LLVM major to pin (D2): the newest one whose `clang-N`, `lld-N` and `llvm-N` have substitutes and that 7.3's minimum Clang version accepts; verify with `guix weather clang-N lld-N llvm-N` and record the choice in design.md
-- [ ] 1.3 Spike D8: check whether `make-marionette` passes extra QEMU arguments (e.g. `-cpu EPYC-Rome`) to Guix's `run-vm.sh`; verify by booting the level B VM with the option and reading the guest's `/proc/cpuinfo` model name, and record the mechanism in design.md
+- [x] 1.2 Choose the LLVM major to pin (D2): the newest one whose `clang-N`, `lld-N` and `llvm-N` have substitutes and that 7.3's minimum Clang version accepts; verify with `guix weather clang-N lld-N llvm-N` and record the choice in design.md
+- [x] 1.3 Spike D8: check whether `make-marionette` passes extra QEMU arguments (e.g. `-cpu EPYC-Rome`) to Guix's `run-vm.sh`; verify by booting the level B VM with the option and reading the guest's `/proc/cpuinfo` model name, and record the mechanism in design.md
 
 ## 2. Configuration tools use the Clang toolchain
 

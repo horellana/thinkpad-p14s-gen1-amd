@@ -1,0 +1,103 @@
+{
+  "latest_stable": {
+    "version": "7.5.2"
+  },
+  "releases": [
+    {
+      "moniker": "mainline",
+      "version": "7.6-rc1",
+      "iseol": false,
+      "released": {
+        "timestamp": 1796601600,
+        "isodate": "2026-12-07"
+      },
+      "source": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.6-rc1.tar.xz",
+      "pgp": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.6-rc1.tar.sign",
+      "patch": null,
+      "changelog": null,
+      "diffview": null,
+      "gitweb": null,
+      "tarball": null
+    },
+    {
+      "moniker": "stable",
+      "version": "7.5.2",
+      "iseol": false,
+      "released": {
+        "timestamp": 1796601600,
+        "isodate": "2026-12-07"
+      },
+      "source": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.5.2.tar.xz",
+      "pgp": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.5.2.tar.sign",
+      "patch": null,
+      "changelog": null,
+      "diffview": null,
+      "gitweb": null,
+      "tarball": null
+    },
+    {
+      "moniker": "stable",
+      "version": "7.4.1",
+      "iseol": false,
+      "released": {
+        "timestamp": 1796601600,
+        "isodate": "2026-12-07"
+      },
+      "source": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.4.1.tar.xz",
+      "pgp": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.4.1.tar.sign",
+      "patch": null,
+      "changelog": null,
+      "diffview": null,
+      "gitweb": null,
+      "tarball": null
+    },
+    {
+      "moniker": "stable",
+      "version": "7.3.6",
+      "iseol": false,
+      "released": {
+        "timestamp": 1796601600,
+        "isodate": "2026-12-07"
+      },
+      "source": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.xz",
+      "pgp": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.sign",
+      "patch": null,
+      "changelog": null,
+      "diffview": null,
+      "gitweb": null,
+      "tarball": null
+    },
+    {
+      "moniker": "longterm",
+      "version": "6.12.60",
+      "iseol": false,
+      "released": {
+        "timestamp": 1796601600,
+        "isodate": "2026-12-07"
+      },
+      "source": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-6.12.60.tar.xz",
+      "pgp": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-6.12.60.tar.sign",
+      "patch": null,
+      "changelog": null,
+      "diffview": null,
+      "gitweb": null,
+      "tarball": null
+    },
+    {
+      "moniker": "linux-next",
+      "version": "next-20261207",
+      "iseol": false,
+      "released": {
+        "timestamp": 1796601600,
+        "isodate": "2026-12-07"
+      },
+      "source": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-next-20261207.tar.xz",
+      "pgp": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-next-20261207.tar.sign",
+      "patch": null,
+      "changelog": null,
+      "diffview": null,
+      "gitweb": null,
+      "tarball": null
+    }
+  ]
+}

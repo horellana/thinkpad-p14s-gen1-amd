@@ -1,0 +1,93 @@
+name: ci
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  authenticate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Create the local keyring branch
+        run: git fetch origin keyring:keyring
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Authenticate the channel
+        run: scripts/authenticate-channel.sh
+  unit:
+    needs: authenticate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Run the unit stage
+        env:
+          VERIFY_RESULTS_DIR: ${{ runner.temp }}/verify-results
+        run: scripts/verify.sh --from unit --to unit
+      - name: Upload the stage results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-unit
+          path: ${{ runner.temp }}/verify-results
+          if-no-files-found: warn
+  integration:
+    needs: authenticate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Create the local keyring branch
+        run: git fetch origin keyring:keyring
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Run the integration stage
+        env:
+          BATS_TEST_TIMEOUT: 900
+          VERIFY_RESULTS_DIR: ${{ runner.temp }}/verify-results
+        run: scripts/verify.sh --from integration --to integration
+      - name: Upload the stage results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-integration
+          path: ${{ runner.temp }}/verify-results
+          if-no-files-found: warn
+  slow:
+    needs: authenticate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Run the slow stage
+        env:
+          VERIFY_RESULTS_DIR: ${{ runner.temp }}/verify-results
+        run: scripts/verify.sh --from slow --to slow
+      - name: Upload the stage results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-slow
+          path: ${{ runner.temp }}/verify-results
+          if-no-files-found: warn

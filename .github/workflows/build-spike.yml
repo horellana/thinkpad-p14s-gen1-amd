@@ -1,0 +1,52 @@
+name: build-spike
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-spike:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Record the machine before
+        run: |
+          mkdir -p "${{ runner.temp }}/verify-results"
+          {
+            echo "== before =="
+            nproc
+            grep -m1 'model name' /proc/cpuinfo
+            grep -m1 '^flags' /proc/cpuinfo
+            free -b
+            df -B1
+            if [ -e /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              echo "/dev/kvm: present and opens"
+            elif [ -e /dev/kvm ]; then
+              echo "/dev/kvm: present, does not open"
+            else
+              echo "/dev/kvm: absent"
+            fi
+          } | tee "${{ runner.temp }}/verify-results/machine-before.txt"
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Build and post-build checks
+        continue-on-error: true
+        timeout-minutes: 330
+        env:
+          VERIFY_RESULTS_DIR: ${{ runner.temp }}/verify-results
+        run: /usr/bin/time -v scripts/verify.sh --from build --to post-build 2>&1 | tee "${{ runner.temp }}/verify-results/build-time.txt"
+      - name: Record the machine after
+        if: always()
+        run: |
+          {
+            echo "== after =="
+            df -B1
+            free -b
+          } | tee "${{ runner.temp }}/verify-results/machine-after.txt"
+      - name: Upload the spike results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-spike
+          path: ${{ runner.temp }}/verify-results
+          if-no-files-found: warn

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Pass-through sudo: drops its own options and runs the command as is.
+set -euo pipefail
+while (($# > 0)) && [[ "$1" == -* ]]; do
+  shift
+done
+exec "$@"

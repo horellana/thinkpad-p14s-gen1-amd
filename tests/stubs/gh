@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Stub for the GitHub CLI, covering `gh issue list` and `gh issue create`.
+#
+# Every call is logged by stub_log ("gh <args>" in $STUB_LOG).
+# State file $GH_STUB_ISSUES: one issue per line, tab-separated
+#   state<TAB>number<TAB>title<TAB>body
+# with state "open" or "closed" and newlines in the body written as the two
+# characters backslash-n. The file is the whole state: a later call, or a later
+# run of the script under test, sees what an earlier call created.
+#
+# issue list   --state/-s open|closed|all (default open), --limit/-L N (default
+#              30, applied after the state filter, file order), --json FIELDS,
+#              --jq/-q EXPR; --search and other flags are ignored. Without
+#              --json it prints "number<TAB>STATE<TAB>title" lines. With --json
+#              it prints a JSON array of objects with the requested fields
+#              (state is OPEN or CLOSED, as gh prints it), run through jq when
+#              --jq is given (raw output, like gh).
+# issue create --title/-t, --body/-b, --body-file/-F; appends an open issue and
+#              prints its URL.
+# GH_STUB_FAIL=list|create makes that call exit 1 (after logging it).
+# Any other subcommand is logged and exits 1.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
+
+stub_log gh "$@"
+
+if [[ "${1:-}" != issue || ($# -lt 2) ]]; then
+  echo "gh stub: unsupported command: $*" >&2
+  exit 1
+fi
+sub=$2
+shift 2
+
+state=open
+limit=30
+json=
+jq_expr=
+title=
+body=
+while (($# > 0)); do
+  arg=$1
+  shift
+  case "$arg" in
+    --*=*)
+      set -- "${arg#*=}" "$@"
+      arg=${arg%%=*}
+      ;;
+  esac
+  case "$arg" in
+    --state | -s) state=${1:?}; shift ;;
+    --limit | -L) limit=${1:?}; shift ;;
+    --json) json=${1:?}; shift ;;
+    --jq | -q) jq_expr=${1:?}; shift ;;
+    --title | -t) title=${1:?}; shift ;;
+    --body | -b) body=${1:?}; shift ;;
+    --body-file | -F)
+      if [[ "${1:?}" == - ]]; then body=$(cat); else body=$(<"$1"); fi
+      shift
+      ;;
+    --search | --label | --assignee | --author | --repo | -R | --app | --milestone)
+      shift
+      ;;
+    *) ;;
+  esac
+done
+
+issues=${GH_STUB_ISSUES:?gh stub: GH_STUB_ISSUES is not set}
+
+case "$sub" in
+  list)
+    [[ "${GH_STUB_FAIL:-}" == list ]] && {
+      echo "gh stub: issue list failed (GH_STUB_FAIL=list)" >&2
+      exit 1
+    }
+    case "$state" in open | closed | all) ;; *)
+      echo "gh stub: invalid --state $state" >&2
+      exit 1
+      ;;
+    esac
+    [[ "$limit" =~ ^[0-9]+$ ]] || {
+      echo "gh stub: invalid --limit $limit" >&2
+      exit 1
+    }
+    [[ -f "$issues" ]] || : >"$issues"
+    selected=$(awk -F '\t' -v st="$state" -v lim="$limit" \
+      'st == "all" || $1 == st { if (n++ < lim) print }' "$issues")
+    if [[ -z "$json" ]]; then
+      [[ -z "$selected" ]] || printf '%s\n' "$selected" |
+        awk -F '\t' '{ print $2 "\t" toupper($1) "\t" $3 }'
+      exit 0
+    fi
+    array=$(printf '%s' "$selected" | jq -R -s -c --arg fields "$json" '
+      split("\n") | map(select(length > 0) | split("\t")) |
+      map({number: (.[1] | tonumber), state: (.[0] | ascii_upcase), title: .[2],
+           body: ((.[3] // "") | gsub("\\\\n"; "\n"))}) |
+      map(with_entries(select(.key as $k | ($fields | split(",")) | index($k))))')
+    if [[ -n "$jq_expr" ]]; then
+      printf '%s\n' "$array" | jq -r "$jq_expr"
+    else
+      printf '%s\n' "$array"
+    fi
+    ;;
+  create)
+    [[ "${GH_STUB_FAIL:-}" == create ]] && {
+      echo "gh stub: issue create failed (GH_STUB_FAIL=create)" >&2
+      exit 1
+    }
+    [[ -n "$title" ]] || {
+      echo "gh stub: issue create needs --title" >&2
+      exit 1
+    }
+    [[ -f "$issues" ]] || : >"$issues"
+    number=$(($(awk -F '\t' 'BEGIN { m = 0 } $2 + 0 > m { m = $2 + 0 } END { print m }' "$issues") + 1))
+    escaped=${body//$'\n'/\\n}
+    printf 'open\t%s\t%s\t%s\n' "$number" "$title" "$escaped" >>"$issues"
+    printf 'https://github.com/stub/stub/issues/%s\n' "$number"
+    ;;
+  *)
+    echo "gh stub: unsupported subcommand: issue $sub" >&2
+    exit 1
+    ;;
+esac

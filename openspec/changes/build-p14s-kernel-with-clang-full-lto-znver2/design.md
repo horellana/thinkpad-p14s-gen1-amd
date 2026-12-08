@@ -49,6 +49,12 @@ packages (`clang-23`, `lld-23`, `llvm-23`), not the unversioned defaults, so a
 `guix pull` does not change the compiler silently. A toolchain bump is its
 own commit with its own build and VM run. `update-linux.sh` never touches it.
 
+*Chosen (task 1.2, 2026-12-06):* LLVM 23 (`clang-23`, `lld-23`, `llvm-23` from
+`(gnu packages llvm)`, all 23.1.1), the newest major Guix offers. `guix
+weather clang@23 lld@23 llvm@23`: 100 % substitutes (4 of 4) on
+bordeaux.guix.gnu.org and ci.guix.gnu.org. Linux 7.3.6
+`scripts/min-tool-version.sh` requires LLVM 17.0.1 on x86, so 23 is accepted.
+
 **D3. Full LTO, not ThinLTO.** Chosen by the user: full LTO optimizes the
 whole kernel as one module, the most cross-file inlining and dead-code removal
 Clang offers. Cost: the final link runs as one serial, memory-heavy step, so
@@ -88,6 +94,18 @@ back to `-cpu host`. EPYC-Rome is the Zen 2 model, so the test means the same
 on any Zen 2 or newer host. Whether `make-marionette` forwards extra QEMU
 arguments to the `run-vm.sh` script is unverified; task 1 is a spike for it.
 If it does not, wrap the VM's QEMU in a package that adds the option.
+
+*Mechanism (task 1.3, 2026-12-06):* it does. Guix's `run-vm.sh` (from
+`system-qemu-image/shared-store-script`) ends in `exec qemu … "$@"` and adds
+no `-cpu` of its own, and `make-marionette` runs `(program . args)` from its
+command list with its own options appended. So level B passes the model as
+`(make-marionette (list #$%vm "-cpu" "EPYC-Rome") …)`; no QEMU wrapper is
+needed. Verified with a copy of `level-b.scm` using that command (GCC kernel,
+KVM on the Ryzen 7 PRO 4750U): the guest's `/proc/cpuinfo` reported
+`model name : AMD EPYC-Rome Processor` with `bmi2`, and `smpboot` logged
+`AMD EPYC-Rome Processor`. The unchanged test boots on `QEMU Virtual CPU
+version 2.5+` (QEMU's default). Both runs log the same `init[1]: segfault … in
+guile` early in the initrd and then pass, so that line predates this change.
 
 **D9. Measurement gates shipping.** Baseline is the trimmed GCC kernel from
 the open change (task 6.6 there). Three builds are compared where useful:
