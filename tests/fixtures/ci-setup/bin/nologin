@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fixture nologin: logs argv to $STUB_LOG and fails. Only its path is needed, for useradd.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log nologin "$@"
+echo "nologin stub: must not be run" >&2
+exit 1

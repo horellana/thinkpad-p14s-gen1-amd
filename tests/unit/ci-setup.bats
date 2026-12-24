@@ -1,22 +1,9 @@
 #!/usr/bin/env bats
-# ci/setup-guix.sh installs a pinned Guix from a verified tarball and a vendored
-# installer (ci/vendor/guix-install.sh, never downloaded)
-# and pulls the pinned channels; ci/channels.lock, ci/guix-install.lock and
-# ci/guix-release-keys.asc are the pins. Fixtures: tests/fixtures/ci-setup/.
+# ci/setup-guix.sh installs Guix on a runner from a prebuilt image pinned by
+# digest in ci/image.lock, checks that it is the Guix pinned in ci/channels.lock
+# and starts the daemon. Fixtures: tests/fixtures/ci-setup/.
 
 bats_require_minimum_version 1.5.0
-
-setup_file() {
-  load ../helpers/common
-  load ../fixtures/ci-setup/lib
-  cs_make_keys
-}
-
-teardown_file() {
-  load ../helpers/common
-  load ../fixtures/ci-setup/lib
-  cs_kill_agents
-}
 
 setup() {
   load ../helpers/common
@@ -26,146 +13,190 @@ setup() {
 }
 
 teardown() {
+  local rc=0
+  cs_cleanup || rc=1
   common_teardown
+  return "$rc"
 }
 
-# assert_nothing_installed: the installer never ran and no pull happened.
-assert_nothing_installed() {
-  [[ "$status" -ne 0 ]]
-  if cs_installer_ran; then
-    echo "installer ran" >&2
-    return 1
-  fi
-  if cs_log_has_pull; then
-    echo "guix pull ran" >&2
-    return 1
-  fi
-}
-
-@test "CI-T1 verified inputs install Guix with the tarball and pull the pinned channels" {
+@test "CI-T100 the setup pulls the locked image once, without waiting, adds its profile to PATH and leaves no container or image" {
   cs_run
   [[ "$status" -eq 0 ]]
-  [[ "$(wc -l <"$CS_OUT/installer.ran")" -eq 1 ]]
-  cmp "$CS_OUT/binary-copy" "$CS_MIRROR/$CS_TARBALL"
-
-  local pull profile
-  pull=$(command grep '^guix pull ' "$STUB_LOG")
-  [[ "$(printf '%s\n' "$pull" | wc -l)" -eq 1 ]]
-  [[ "$pull" == *" --channels=$CS_REPO/ci/channels.lock"* ]]
-  [[ "$pull" != *--disable-authentication* ]]
-  profile=$(cs_pull_profile)
-  [[ "$profile" == "$RUNNER_TEMP"/* ]]
-  command grep -Fxq "$profile/bin" "$GITHUB_PATH"
+  [[ "$(cs_calls '^docker pull ')" -eq 1 ]]
+  local pull
+  pull=$(command grep '^docker pull ' "$STUB_LOG")
+  pull=${pull/ -q / }
+  pull=${pull/ --quiet / }
+  [[ "$pull" == "docker pull $CS_REF" ]]
+  [[ -z "$(cs_sleeps)" ]]
+  [[ "$(command grep -Fxc "$CS_PROFILE/bin" "$GITHUB_PATH")" -eq 1 ]]
+  [[ -z "$(ls -A "$CS_OUT/docker/containers")" ]]
+  [[ -z "$(ls -A "$CS_OUT/docker/images")" ]]
 }
 
-@test "CI-T2 the installer is given empty answers on stdin" {
+@test "CI-T101 a missing, empty, tag-only or short-digest image lock fails naming it, before any docker call" {
+  # The default ci/image.lock stays valid: the override must be what is read.
+  export CI_GUIX_IMAGE_LOCK="$CS_WORK/other-image.lock"
+  local case
+  for case in missing empty tag short; do
+    rm -f "$CI_GUIX_IMAGE_LOCK"
+    case $case in
+      missing) ;;
+      empty) : >"$CI_GUIX_IMAGE_LOCK" ;;
+      tag) echo "docker.io/fixture/guix-ci:latest" >"$CI_GUIX_IMAGE_LOCK" ;;
+      short) echo "${CS_REF%?}" >"$CI_GUIX_IMAGE_LOCK" ;;
+    esac
+    : >"$STUB_LOG"
+    echo "case: $case"
+    cs_run
+    [[ "$status" -ne 0 ]]
+    [[ "$stderr" == *"$CI_GUIX_IMAGE_LOCK"* ]]
+    [[ "$(cs_calls '^docker ')" -eq 0 ]]
+  done
+}
+
+@test "CI-T102 two failed pulls are retried after growing delays and each failure is reported" {
+  export DOCKER_PULL_STATUSES="17 23"
   cs_run
   [[ "$status" -eq 0 ]]
-  [[ "$(cat "$CS_OUT/stdin")" == $'[]\n[]\n[]' ]]
+  [[ "$(cs_calls '^docker pull ')" -eq 3 ]]
+  local delays
+  mapfile -t delays < <(cs_sleeps)
+  echo "delays: ${delays[*]}"
+  [[ "${#delays[@]}" -eq 2 ]]
+  [[ "${delays[0]}" =~ ^[0-9]+$ && "${delays[1]}" =~ ^[0-9]+$ ]]
+  ((delays[0] >= 15 && delays[0] <= 30))
+  ((delays[1] >= 30 && delays[1] <= 45))
+  [[ "$(printf '%s\n' "$stderr" | command grep -c 'exited with status 17')" -eq 1 ]]
+  [[ "$(printf '%s\n' "$stderr" | command grep -c 'exited with status 23')" -eq 1 ]]
 }
 
-@test "CI-T3 a tarball checksum mismatch stops before the installer and the pull" {
-  cs_lock_set GUIX_TARBALL_SHA256 "$(printf '0%.0s' {1..64})"
-  cs_run
-  assert_nothing_installed
-  [[ "$stderr" == *"$CS_TARBALL"* ]]
-  [[ "$stderr" =~ [Mm]ismatch ]]
-}
-
-@test "CI-T4 a tampered vendored installer stops before the installer runs" {
-  echo "# tampered" >>"$CS_INSTALLER"
-  cs_run
-  assert_nothing_installed
-  [[ "$stderr" =~ [Mm]ismatch ]]
-  [[ "$stderr" == *guix-install.sh* ]]
-}
-
-@test "CI-T5 a valid signature by an unpinned key is rejected" {
-  cs_sign "$BATS_FILE_TMPDIR/keyU" "$CS_MIRROR/$CS_TARBALL" "$CS_MIRROR/$CS_TARBALL.sig"
-  cs_write_keys A B C U
-  cs_run
-  assert_nothing_installed
-  [[ "$stderr" =~ [Nn]ot\ pinned|unpinned ]]
-}
-
-@test "CI-T6 a signature over other bytes is rejected even when the checksum matches" {
-  echo "other bytes" >"$CS_WORK/other"
-  cs_sign "$BATS_FILE_TMPDIR/keyA" "$CS_WORK/other" "$CS_MIRROR/$CS_TARBALL.sig"
-  cs_run
-  assert_nothing_installed
-}
-
-@test "CI-T7 a signature made by a subkey of a pinned key is accepted" {
-  cs_write_keys S B C
-  cs_write_lock S B C
-  cs_sign "$BATS_FILE_TMPDIR/keyS" "$CS_MIRROR/$CS_TARBALL" "$CS_MIRROR/$CS_TARBALL.sig" \
-    "$(cs_subkey_fpr "$BATS_FILE_TMPDIR/keyS")!"
-  cs_run
-  [[ "$status" -eq 0 ]]
-  cs_installer_ran
-}
-
-@test "CI-T8 a missing signature file fails naming its URL" {
-  rm "$CS_MIRROR/$CS_TARBALL.sig"
-  cs_run
-  assert_nothing_installed
-  [[ "$stderr" == *"$CI_GUIX_MIRROR/$CS_TARBALL.sig"* ]]
-}
-
-@test "CI-T9 a download timeout fails naming the tarball URL" {
-  export CURL_STUB_TIMEOUT_MATCH="$CS_TARBALL"
-  cs_run
-  assert_nothing_installed
-  [[ "$stderr" == *"$CI_GUIX_MIRROR/$CS_TARBALL"* ]]
-}
-
-@test "CI-T10 exactly two curl calls, tarball and signature, each with a maximum time" {
-  cs_run
-  [[ "$status" -eq 0 ]]
-  local n=0 line saw_tar=0 saw_sig=0
-  while IFS= read -r line; do
-    n=$((n + 1))
-    [[ "$line" =~ (^|\ )(--max-time|-m)\  ]] || {
-      echo "no max time: $line" >&2
-      return 1
-    }
-    [[ "$line" != *codeberg* ]] || {
-      echo "call to codeberg: $line" >&2
-      return 1
-    }
-    [[ "$line" == *"$CS_TARBALL.sig"* ]] && saw_sig=1
-    [[ "$line" == *"$CS_TARBALL" ]] && saw_tar=1
-  done < <(command grep '^curl ' "$STUB_LOG")
-  [[ "$n" -eq 2 ]]
-  [[ "$saw_tar" -eq 1 && "$saw_sig" -eq 1 ]]
-}
-
-@test "CI-T11 a lock without the installer checksum fails before any download" {
-  cs_lock_drop GUIX_INSTALLER_SHA256
-  cs_run
-  assert_nothing_installed
-  [[ "$stderr" == *GUIX_INSTALLER_SHA256* ]]
-  if command grep -q '^curl ' "$STUB_LOG"; then
-    echo "curl was called" >&2
-    return 1
-  fi
-}
-
-@test "CI-T12 a failing guix pull makes the setup fail" {
-  export CI_FIXTURE_PULL_FAIL=1
+@test "CI-T103 the setup gives up after three failed pulls and installs nothing" {
+  export DOCKER_PULL_STATUSES="19 19 19 19 19 19"
+  cs_prefill_github
   cs_run
   [[ "$status" -ne 0 ]]
-  cs_log_has_pull
+  [[ "$(cs_calls '^docker pull ')" -eq 3 ]]
+  [[ "$(cs_sleeps | wc -l)" -eq 2 ]]
+  [[ "$(printf '%s\n' "$stderr" | command grep -c 'exited with status 19')" -eq 3 ]]
+  [[ "$(printf '%s\n' "$stderr" | tail -n 1)" == *"3 attempts"* ]]
+  [[ "$(cs_calls '^docker (create|export)')" -eq 0 ]]
+  [[ -z "$(ls -A "$CS_ROOT")" ]]
+  cs_assert_github_untouched
 }
 
-@test "CI-T13 the setup reports the pulled Guix with guix describe on the profile" {
+@test "CI-T104 a pull that hangs is stopped after the pull timeout and retried" {
+  export DOCKER_PULL_HANG_FIRST=1 CI_GUIX_PULL_TIMEOUT=1
+  CS_RUN_TIMEOUT=30 cs_run
+  [[ "$status" -eq 0 ]]
+  [[ "$(cs_calls '^docker pull ')" -eq 2 ]]
+  [[ "$(printf '%s\n' "$stderr" | command grep -c 'exited with status 124')" -eq 1 ]]
+}
+
+@test "CI-T105 an image holding another Guix commit than ci/channels.lock is rejected naming both commits" {
+  local other=1111111111111111111111111111111111111111
+  cs_build_image "$other"
+  cs_prefill_github
+  cs_run
+  [[ "$status" -ne 0 ]]
+  [[ "$stderr" == *"$other"* ]]
+  [[ "$stderr" == *"$CS_CHANNEL_COMMIT"* ]]
+  cs_assert_github_untouched
+}
+
+@test "CI-T106 a docker export that fails fails the setup and the daemon is not started" {
+  export DOCKER_EXPORT_FAIL=1
+  cs_prefill_github
+  cs_run
+  [[ "$status" -ne 0 ]]
+  [[ "$(cs_calls '^docker export ')" -eq 1 ]]
+  [[ "$(cs_calls '^systemd-run ')" -eq 0 ]]
+  cs_assert_github_untouched
+}
+
+@test "CI-T107 only gnu, var/guix and guix-ci are extracted from the image" {
   cs_run
   [[ "$status" -eq 0 ]]
-  local profile line
-  profile=$(cs_pull_profile)
-  [[ -n "$profile" ]]
-  line=$(command grep '^guix describe' "$STUB_LOG")
-  [[ "$line" == *"$profile"* ]]
+  local p
+  for p in etc home dev proc .dockerenv var/log; do
+    if [[ -e "$CS_ROOT/$p" ]]; then
+      echo "extracted: $p" >&2
+      return 1
+    fi
+  done
+  [[ -f "$CS_ROOT/var/guix/db/db.sqlite" ]]
+  [[ -d "$CS_ROOT/guix-ci" ]]
+  # etc directories inside the store belong to the store.
+  [[ -f "$CS_PROFILE/etc/profile" ]]
+}
+
+@test "CI-T108 both substitute keys are authorized, then the daemon starts with build users and isolation" {
+  cs_run
+  [[ "$status" -eq 0 ]]
+  local started k line
+  [[ "$(cs_calls '^systemd-run ')" -eq 1 ]]
+  started=$(cs_line '^systemd-run ')
+  for k in bordeaux ci; do
+    line=$(cs_line "^authorized fixture-key-$k\$")
+    [[ -n "$line" ]]
+    ((line < started))
+  done
+
+  local argv i daemon='' group='' urls=''
+  mapfile -t argv <"$CS_OUT/daemon.argv"
+  for ((i = 0; i < ${#argv[@]}; i++)); do
+    case ${argv[i]} in
+      */guix-daemon) daemon=${argv[i]} ;;
+      --build-users-group=*) group=${argv[i]#*=} ;;
+      --build-users-group) group=${argv[i + 1]} ;;
+      --substitute-urls=*) urls=${argv[i]#*=} ;;
+      --substitute-urls) urls=${argv[i + 1]} ;;
+    esac
+  done
+  [[ "$daemon" == "$CS_ROOT"/* && -x "$daemon" ]]
+  [[ "$group" == guixbuild ]]
+  [[ "$urls" == "https://bordeaux.guix.gnu.org https://ci.guix.gnu.org" ||
+    "$urls" == "https://ci.guix.gnu.org https://bordeaux.guix.gnu.org" ]]
+  [[ "$(cs_calls '--disable-chroot')" -eq 0 ]]
+}
+
+@test "CI-T109 a daemon whose socket never appears fails the setup after a bounded wait" {
+  export CI_FIXTURE_NO_SOCKET=1
+  cs_prefill_github
+  CS_RUN_TIMEOUT=30 cs_run
+  [[ "$status" -ne 0 && "$status" -ne 124 && "$status" -ne 137 ]]
+  [[ "$(cs_calls '^systemd-run ')" -eq 1 ]]
+  local polls
+  polls=$(cs_sleeps | wc -l)
+  echo "sleeps: $polls"
+  ((polls >= 1 && polls <= 600))
+  [[ "$stderr" =~ [Ss]ocket ]]
+  cs_assert_github_untouched
+}
+
+@test "CI-T110 the user gets the image's Guix as their current Guix, with a writable checkout cache" {
+  cs_run
+  [[ "$status" -eq 0 ]]
+  local current="$HOME/.config/guix/current"
+  [[ -L "$current" ]]
+  [[ "$(readlink -f "$current")" == "$(readlink -f "$CS_PROFILE")" ]]
+
+  local cache="$HOME/.cache/guix" p
+  [[ "$(cat "$cache/$CS_CHECKOUT")" == "fixture checkout" ]]
+  for p in "$cache" "$cache/checkouts-v2" "$cache/${CS_CHECKOUT%/*}" "$cache/$CS_CHECKOUT"; do
+    [[ ! -L "$p" && -O "$p" && -w "$p" ]]
+  done
+  # The files come out of the export owned by root, which an unprivileged test
+  # cannot reproduce: require the recursive change of owner to the user.
+  local user="($(id -u)|$(id -un))(:($(id -g)|$(id -gn))?)?"
+  [[ "$(cs_calls "^chown (.* )?(-R|--recursive) (.* )?$user (.* )?$HOME/\\.cache(/guix(/checkouts-v2)?)?/?( |\$)")" -ge 1 ]]
+}
+
+@test "CI-T111 ci/image.lock is a single docker.io reference pinned by digest" {
+  local f="$REPO_ROOT/ci/image.lock"
+  [[ -f "$f" ]]
+  [[ "$(wc -l <"$f")" -eq 1 ]]
+  [[ "$(cat "$f")" =~ ^docker\.io/[a-z0-9._-]+(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$ ]]
 }
 
 @test "CI-T14 ci/channels.lock pins one authenticated guix channel outside channel/" {
@@ -180,72 +211,19 @@ assert_nothing_installed() {
   [[ "$flat" == *'"BBB0 2DDF 2CEA F6A8 0D1D E643 A2A0 6DF2 A33A 54FA"'* ]]
 }
 
-@test "CI-T15 ci/guix-install.lock pins tarball, vendored installer and three release keys" {
-  local f="$REPO_ROOT/ci/guix-install.lock" k v commit
-  [[ -f "$f" ]]
-  [[ "$(cs_lock_value "$f" GUIX_TARBALL)" =~ ^guix-binary-[0-9][0-9A-Za-z.+-]*\.x86_64-linux\.tar\.xz$ ]]
-  for k in GUIX_TARBALL_SHA256 GUIX_INSTALLER_SHA256; do
-    [[ "$(cs_lock_value "$f" "$k")" =~ ^[0-9a-f]{64}$ ]]
-  done
-  commit=$(cs_lock_value "$f" GUIX_INSTALLER_COMMIT)
-  [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-  if command grep -q '^GUIX_INSTALLER_URL=' "$f"; then
-    echo "lock still has GUIX_INSTALLER_URL" >&2
-    return 1
-  fi
-  [[ "$(for k in 1 2 3; do
-    v=$(cs_lock_value "$f" "GUIX_KEY_FINGERPRINT_$k")
-    [[ "$v" =~ ^[0-9A-Fa-f]{40}$ ]] && echo "${v^^}"
-  done | sort -u | wc -l)" -eq 3 ]]
-}
-
-@test "CI-T15c the vendored installer matches the lock checksum and its signing keys match the lock" {
-  local lock="$REPO_ROOT/ci/guix-install.lock" inst="$REPO_ROOT/ci/vendor/guix-install.sh"
-  local got expected k
-  [[ -f "$inst" ]]
-  got=$(sha256sum "$inst")
-  [[ "${got%% *}" == "$(cs_lock_value "$lock" GUIX_INSTALLER_SHA256)" ]]
-  expected=$(for k in 1 2 3; do
-    cs_lock_value "$lock" "GUIX_KEY_FINGERPRINT_$k" | tr '[:lower:]' '[:upper:]'
-  done | sort)
-  got=$(command grep -E '^GPG_SIGNING_KEYS\[' "$inst" |
-    command grep -oE '\b[0-9A-Fa-f]{40}\b' | tr '[:lower:]' '[:upper:]' | sort)
-  [[ "$(printf '%s\n' "$got" | wc -l)" -eq 3 ]]
-  [[ "$got" == "$expected" ]]
-}
-
-@test "CI-T15b ci/guix-release-keys.asc holds exactly the pinned fingerprints" {
-  local lock="$REPO_ROOT/ci/guix-install.lock" keys="$REPO_ROOT/ci/guix-release-keys.asc"
-  local home="$TEST_ROOT/keycheck" k expected got
-  [[ -f "$lock" && -f "$keys" ]]
-  mkdir -p "$home" && chmod 700 "$home"
-  expected=$(for k in 1 2 3; do
-    cs_lock_value "$lock" "GUIX_KEY_FINGERPRINT_$k" | tr '[:lower:]' '[:upper:]'
-  done | sort)
-  got=$(GNUPGHOME="$home" gpg --batch --show-keys --with-colons "$keys" |
-    awk -F: '$1 == "pub" { p = 1; next } $1 == "sub" { p = 0 } p && $1 == "fpr" { print $10; p = 0 }' |
-    sort)
-  [[ "$(printf '%s\n' "$got" | wc -l)" -eq 3 ]]
-  [[ "$got" == "$expected" ]]
-}
-
-@test "CI-T16 a run leaves the repo copy unchanged and downloads under the runner temp or TMPDIR" {
+@test "CI-T16 a run leaves the repo copy unchanged" {
   local before
   before=$(tree_checksum "$CS_REPO")
-  unset CI_GUIX_LOCK CI_GUIX_KEYS
   cs_run
   [[ "$status" -eq 0 ]]
   [[ "$(tree_checksum "$CS_REPO")" == "$before" ]]
-  local name
-  name=$(cat "$CS_OUT/binary-name")
-  [[ "$name" == "$RUNNER_TEMP"/* || "$name" == "$TMPDIR"/* ]]
 }
 
-# assert_refused_before_download: nothing installed and curl was never called.
+# assert_refused_before_download: the script failed without calling docker.
 assert_refused_before_download() {
-  assert_nothing_installed
-  if command grep -q '^curl ' "$STUB_LOG"; then
-    echo "curl was called" >&2
+  [[ "$status" -ne 0 ]]
+  if command grep -q '^docker ' "$STUB_LOG"; then
+    echo "docker was called" >&2
     return 1
   fi
 }

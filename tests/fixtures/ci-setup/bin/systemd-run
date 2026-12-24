@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Fixture systemd-run: logs argv to $STUB_LOG, records it one argument per line
+# in $CI_FIXTURE_OUT/daemon.argv, and creates the daemon socket path (a plain
+# file) under $CI_GUIX_ROOT unless CI_FIXTURE_NO_SOCKET=1. Starts nothing.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log systemd-run "$@"
+printf '%s\n' "$@" >"${CI_FIXTURE_OUT:?}/daemon.argv"
+[[ "${CI_FIXTURE_NO_SOCKET:-}" == 1 ]] && exit 0
+if [[ "${CI_GUIX_ROOT:?}" != "${TEST_ROOT:?}"/* ]]; then
+  echo "systemd-run stub: CI_GUIX_ROOT is outside TEST_ROOT" >&2
+  exit 97
+fi
+mkdir -p "$CI_GUIX_ROOT/var/guix/daemon-socket"
+: >"$CI_GUIX_ROOT/var/guix/daemon-socket/socket"

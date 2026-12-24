@@ -49,7 +49,7 @@ setup() {
   [[ "$status" -eq 1 ]]
 }
 
-@test "CI-T77 ci/ scripts pass shellcheck, are ASCII only and use no bare grep (ci/vendor/ excluded from the last two)" {
+@test "CI-T77 ci/ scripts pass shellcheck, are ASCII only and use no bare grep" {
   command -v shellcheck >/dev/null || skip "shellcheck not found"
   local files=() f
   while IFS= read -r f; do files+=("$f"); done < <(find ci -maxdepth 1 -type f -name '*.sh' | sort)
@@ -58,13 +58,11 @@ setup() {
   echo "$output"
   [[ "$status" -eq 0 ]]
 
-  # ci/vendor/ is an upstream file kept byte-identical; it contains non-ASCII
-  # bytes and bare grep, so it is excluded from both checks below.
-  run command grep -rlP '[^\x00-\x7F]' --exclude-dir=vendor ci .github
+  run command grep -rlP '[^\x00-\x7F]' ci .github
   echo "$output"
   [[ "$status" -eq 1 ]]
 
-  run command grep -rnE --exclude-dir=vendor '(^|[|;&(`]|\$\()[[:space:]]*grep([[:space:]]|$)' ci
+  run command grep -rnE '(^|[|;&(`]|\$\()[[:space:]]*grep([[:space:]]|$)' ci
   echo "$output"
   [[ "$status" -eq 1 ]]
 }

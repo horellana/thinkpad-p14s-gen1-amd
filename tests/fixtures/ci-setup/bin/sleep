@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fixture sleep: logs "sleep <args>" and returns at once. After 1000 calls it
+# fails, so that an unbounded polling loop ends.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log sleep "$@"
+[[ "$(command grep -c '^sleep ' "${STUB_LOG:?}")" -le 1000 ]]

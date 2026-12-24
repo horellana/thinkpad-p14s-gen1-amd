@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Fixture useradd: logs argv to $STUB_LOG and changes nothing.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log useradd "$@"

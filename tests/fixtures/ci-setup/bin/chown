@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Fixture chown: logs argv to $STUB_LOG, then runs the real chown ($REAL_CHOWN)
+# only when every file operand is under $TEST_ROOT.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log chown "$@"
+root=$(realpath -m -- "${TEST_ROOT:?}")
+owner_seen=0
+for a in "$@"; do
+  [[ "$a" == -* ]] && continue
+  if ((!owner_seen)); then
+    owner_seen=1
+    continue
+  fi
+  real=$(realpath -m -- "$a")
+  if [[ "$real" != "$root"/* ]]; then
+    echo "chown stub: refused: $a" >&2
+    exit 97
+  fi
+done
+exec "${REAL_CHOWN:?}" "$@"
