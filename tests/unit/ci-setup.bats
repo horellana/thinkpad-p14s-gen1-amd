@@ -192,6 +192,37 @@ teardown() {
   [[ "$(cs_calls "^chown (.* )?(-R|--recursive) (.* )?$user (.* )?$HOME/\\.cache(/guix(/checkouts-v2)?)?/?( |\$)")" -ge 1 ]]
 }
 
+# Guix deletes a cached checkout whose directory was not modified for 90 days,
+# and would then clone it from the network.
+@test "CI-T112 the installed checkouts have a current modification time, so Guix does not expire them" {
+  # Premise: the export itself delivers the checkouts dated 1970.
+  local premise="$CS_WORK/premise" id dir
+  mkdir -p "$premise"
+  docker pull -q "$CS_REF"
+  id=$(docker create "$CS_REF" /none)
+  docker export -o "$premise/image.tar" "$id"
+  tar -C "$premise" -xf "$premise/image.tar" guix-ci
+  for dir in "${CS_CHECKOUT%/*}" "${CS_CHECKOUT2%/*}"; do
+    [[ "$(stat -c %Y "$premise/guix-ci/cache/guix/$dir")" -eq 0 ]]
+  done
+  rm -rf "$CS_OUT/docker"
+  : >"$STUB_LOG"
+
+  local start mtime
+  start=$(date +%s)
+  cs_run
+  [[ "$status" -eq 0 ]]
+  local dirs=("$HOME/.cache/guix/checkouts-v2"/*/)
+  [[ "${#dirs[@]}" -eq 2 ]]
+  for dir in "${dirs[@]}"; do
+    mtime=$(stat -c %Y "$dir")
+    if ((mtime < start - 2)); then
+      echo "stale: $dir has mtime $mtime, the run started at $start" >&2
+      return 1
+    fi
+  done
+}
+
 @test "CI-T111 ci/image.lock is a single docker.io reference pinned by digest" {
   local f="$REPO_ROOT/ci/image.lock"
   [[ -f "$f" ]]

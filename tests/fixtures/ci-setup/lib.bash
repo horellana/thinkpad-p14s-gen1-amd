@@ -11,6 +11,7 @@ CS_REF="docker.io/fixture/guix-ci@sha256:$(printf 'a1b2%.0s' {1..16})"
 CS_CHANNEL_COMMIT=0000000000000000000000000000000000000000
 CS_PROFILE_REL=var/guix/profiles/per-user/root/guix-profile
 CS_CHECKOUT=checkouts-v2/fixturecheckouthash/marker
+CS_CHECKOUT2=checkouts-v2/fixtureotherhash/marker
 
 # cs_write_image_guix FILE COMMIT: the guix inside the image. It logs its calls
 # as "image-guix ...", records the keys it is told to authorize, and describes
@@ -72,7 +73,7 @@ cs_build_image() {
   profile="$img/var/guix/profiles/per-user/root"
   mkdir -p "$store/bin" "$store/share/guix" "$store/etc" "$profile" "$img/var/guix/db" \
     "$img/var/log" "$img/etc/guix" "$img/home/builder" "$img/dev" "$img/proc" \
-    "$img/guix-ci/cache/guix/${CS_CHECKOUT%/*}"
+    "$img/guix-ci/cache/guix/${CS_CHECKOUT%/*}" "$img/guix-ci/cache/guix/${CS_CHECKOUT2%/*}"
   cs_write_image_guix "$store/bin/guix" "$1"
   printf '#!/usr/bin/env bash\nexit 1\n' >"$store/bin/guix-daemon"
   chmod 755 "$store/bin/guix-daemon"
@@ -89,6 +90,7 @@ cs_build_image() {
   echo "fixture passwd" >"$img/etc/passwd"
   echo "fixture history" >"$img/home/builder/.bash_history"
   echo "fixture checkout" >"$img/guix-ci/cache/guix/$CS_CHECKOUT"
+  echo "other checkout" >"$img/guix-ci/cache/guix/$CS_CHECKOUT2"
   cp "$CS_FIXTURES/channels.lock" "$img/guix-ci/channels.lock"
 }
 
