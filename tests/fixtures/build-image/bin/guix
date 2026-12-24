@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Fixture guix for ci/build-image.sh.
+#   pull -C|--channels FILE -p|--profile P: creates P/bin/guix (this stub) and
+#     logs "guix-channels <absolute FILE>".
+#   pack [-r|--root LINK] ...: writes a tiny gzipped docker archive and prints
+#     its path (or LINK), also via "time-machine ... -- pack".
+#   time-machine ... : writes a reflog and FETCH_HEAD into every checkout under
+#     $XDG_CACHE_HOME/guix/checkouts-v2, as a real fetch would.
+#   describe: reports the pinned commit.
+# STUB_GUIX_PULL_FAIL=1 / STUB_GUIX_PACK_FAIL=1 make pull / pack fail.
+set -euo pipefail
+self=$(readlink -f "${BASH_SOURCE[0]}")
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "$self")/../../../stubs/lib.bash"
+stub_log guix "$@"
+
+pull() {
+  local channels='' profile=''
+  while (($#)); do
+    case $1 in
+      --channels=*) channels=${1#*=} ;;
+      --profile=*) profile=${1#*=} ;;
+      -C | --channels) channels=$2; shift ;;
+      -p | --profile) profile=$2; shift ;;
+      -C*) channels=${1#-C} ;;
+      -p*) profile=${1#-p} ;;
+    esac
+    shift
+  done
+  if [[ "${STUB_GUIX_PULL_FAIL:-}" == 1 ]]; then
+    echo "guix pull: error: fixture failure" >&2
+    exit 1
+  fi
+  [[ -f "$channels" ]] || { echo "guix pull: no channels file '$channels'" >&2; exit 1; }
+  stub_log guix-channels "$(readlink -f "$channels")"
+  if [[ -n "$profile" ]]; then
+    mkdir -p "$profile/bin"
+    ln -sfn "$self" "$profile/bin/guix"
+    echo '(manifest (version 4) (packages ()))' >"$profile/manifest"
+  fi
+}
+
+pack() {
+  local root='' work out
+  while (($#)); do
+    case $1 in
+      --root=*) root=${1#*=} ;;
+      -r | --root) root=$2; shift ;;
+    esac
+    shift
+  done
+  if [[ "${STUB_GUIX_PACK_FAIL:-}" == 1 ]]; then
+    echo "guix pack: error: fixture failure" >&2
+    exit 1
+  fi
+  work=$(mktemp -d "$BI_STORE/pack.XXXXXX")
+  mkdir -p "$work/root/gnu/store/fixture-guix/bin" "$work/root/var/guix" "$work/image/layer"
+  echo "fixture guix" >"$work/root/gnu/store/fixture-guix/bin/guix"
+  tar -C "$work/root" --owner=0 --group=0 -cf "$work/image/layer/layer.tar" gnu var
+  local diff
+  diff=$(sha256sum "$work/image/layer/layer.tar")
+  printf '{"architecture":"amd64","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":["sha256:%s"]}}' \
+    "${diff%% *}" >"$work/image/config.json"
+  echo '[{"Config":"config.json","RepoTags":["guix:latest"],"Layers":["layer/layer.tar"]}]' \
+    >"$work/image/manifest.json"
+  out="$work/fixture-docker-pack.tar.gz"
+  tar -C "$work/image" -czf "$out" manifest.json config.json layer
+  if [[ -n "$root" ]]; then
+    ln -sfn "$out" "$root"
+    printf '%s\n' "$root"
+  else
+    printf '%s\n' "$out"
+  fi
+}
+
+time_machine() {
+  local git_dir
+  for git_dir in "${XDG_CACHE_HOME:-$HOME/.cache}"/guix/checkouts-v2/*/.git; do
+    [[ -d "$git_dir" ]] || continue
+    mkdir -p "$git_dir/logs"
+    echo "0 1 $BI_PERSON <$BI_EMAIL> 0 +0000	fetch" >>"$git_dir/logs/HEAD"
+    echo "$BI_PIN	branch 'master'" >"$git_dir/FETCH_HEAD"
+  done
+  while (($#)) && [[ "$1" != -- ]]; do shift; done
+  if [[ "${2:-}" == pack ]]; then
+    shift 2
+    pack "$@"
+  fi
+}
+
+case ${1:-} in
+  pull) shift; pull "$@" ;;
+  pack) shift; pack "$@" ;;
+  time-machine) shift; time_machine "$@" ;;
+  describe)
+    if [[ "$*" == *json* ]]; then
+      printf '[{"name":"guix","url":"https://git.guix.gnu.org/guix.git","branch":"master","commit":"%s"}]\n' "$BI_PIN"
+    else
+      printf '  guix %s\n    commit: %s\n' "${BI_PIN:0:7}" "$BI_PIN"
+    fi
+    ;;
+esac

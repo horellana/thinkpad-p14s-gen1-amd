@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Fixture git for ci/build-image.sh.
+#   clone: builds a local repository (real "git init", nothing fetched) whose
+#     .git/config and reflogs hold $BI_PERSON and $BI_EMAIL, with a hook,
+#     FETCH_HEAD and ORIG_HEAD. STUB_GIT_CLONE_FAIL=1 makes it fail.
+#   rev-parse HEAD, log/show with %H: print STUB_HEAD (default: the pin).
+#   commands that need objects or a remote: succeed and do nothing.
+#   everything else (config, remote, ...): the real git.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+stub_log git "$@"
+all=("$@")
+dir=.
+while (($#)); do
+  case $1 in
+    -C) dir=$2; shift 2 ;;
+    -c | --git-dir | --work-tree) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+sub=${1:-}
+(($#)) && shift
+head=${STUB_HEAD:-$BI_PIN}
+
+clone() {
+  local -a pos=()
+  while (($#)); do
+    case $1 in
+      -b | --branch | --depth | -c | --config | -o | --origin | --filter | --reference | -j | --jobs | --template) shift 2 ;;
+      --) shift ;;
+      -*) shift ;;
+      *) pos+=("$1"); shift ;;
+    esac
+  done
+  if [[ "${STUB_GIT_CLONE_FAIL:-}" == 1 ]]; then
+    echo "fatal: fixture clone failure" >&2
+    exit 128
+  fi
+  local url=${pos[0]} dest=${pos[1]:-}
+  if [[ -z "$dest" ]]; then
+    dest=${url##*/}
+    dest=${dest%.git}
+  fi
+  [[ "$dest" == /* ]] || dest="$dir/$dest"
+  "$REAL_GIT" init -q "$dest"
+  local g="$dest/.git"
+  "$REAL_GIT" -C "$dest" config user.name "$BI_PERSON"
+  "$REAL_GIT" -C "$dest" config user.email "$BI_EMAIL"
+  "$REAL_GIT" -C "$dest" config remote.origin.url "$url"
+  "$REAL_GIT" -C "$dest" config remote.origin.promisor true
+  echo "$head" >"$g/HEAD"
+  mkdir -p "$g/logs/refs/heads" "$g/logs/refs/remotes/origin" "$g/hooks"
+  local ref
+  for ref in HEAD refs/heads/master refs/remotes/origin/HEAD; do
+    printf '%040d %s %s <%s> 0 +0000\tclone: from %s\n' 0 "$head" \
+      "$BI_PERSON" "$BI_EMAIL" "$url" >"$g/logs/$ref"
+  done
+  echo '#!/bin/sh' >"$g/hooks/post-checkout"
+  echo "$head" >"$g/FETCH_HEAD"
+  echo "$head" >"$g/ORIG_HEAD"
+  echo "fixture checkout" >"$dest/README"
+}
+
+case $sub in
+  clone) clone "$@" ;;
+  rev-parse)
+    for a in "$@"; do
+      if [[ "$a" == HEAD* ]]; then
+        echo "$head"
+        exit 0
+      fi
+    done
+    exec "$REAL_GIT" "${all[@]}"
+    ;;
+  log | show)
+    if [[ "$*" == *%H* ]]; then echo "$head"; fi
+    ;;
+  fetch | pull | push | ls-remote | checkout | switch | reset | cat-file | gc | repack | fsck | maintenance | submodule) ;;
+  *) exec "$REAL_GIT" "${all[@]}" ;;
+esac
