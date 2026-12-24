@@ -93,6 +93,9 @@ done
 mkdir -p "$HOME/.cache/guix" "$HOME/.config/guix"
 sudo mv -T "$root/guix-ci/cache/guix/checkouts-v2" "$HOME/.cache/guix/checkouts-v2"
 sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/guix"
+# Guix deletes checkouts whose modification time is over 90 days old; the
+# image has a fixed old one.
+touch "$HOME"/.cache/guix/checkouts-v2/*/
 ln -sfn "$profile" "$HOME/.config/guix/current"
 
 described=$("$profile/bin/guix" describe --profile="$profile" -f json)
