@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Fixture docker: ci/build-image.sh must not need it. Logs the call and fails.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+stub_log docker "$@"
+echo "docker (fixture): not available" >&2
+exit 1

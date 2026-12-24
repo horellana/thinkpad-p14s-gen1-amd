@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Fixture skopeo for ci/build-image.sh. Supports local transports only:
+#   copy [--digestfile F] docker-archive:FILE|oci:DIR[:TAG] oci:DIR[:TAG]
+#   inspect [--raw|--config|--format '{{.Digest}}'] oci:DIR[:TAG]
+# A docker-archive source becomes an OCI layout with one gzipped layer.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+stub_log skopeo "$@"
+
+die() {
+  echo "skopeo (fixture): $*" >&2
+  exit 1
+}
+
+sub=''
+digestfile=''
+mode=''
+refs=()
+while (($#)); do
+  case $1 in
+    --policy | --tmpdir | --registries.d | --command-timeout | --override-arch | --override-os | -f | --dest-compress-format | --dest-compress-level) shift 2 ;;
+    --digestfile) digestfile=$2; shift 2 ;;
+    --digestfile=*) digestfile=${1#*=}; shift ;;
+    --raw) mode=raw; shift ;;
+    --config) mode=config; shift ;;
+    --format) mode=$2; shift 2 ;;
+    --format=*) mode=${1#*=}; shift ;;
+    -*) shift ;;
+    *)
+      if [[ -z "$sub" ]]; then sub=$1; else refs+=("$1"); fi
+      shift
+      ;;
+  esac
+done
+
+# oci_dir REF: directory of an oci:DIR[:TAG] reference.
+oci_dir() {
+  local r=${1#oci:}
+  printf '%s\n' "${r%%:*}"
+}
+oci_digest() { jq -er '.manifests[0].digest' "$1/index.json"; }
+
+# put DIR FILE: store FILE as a blob; prints "<hex> <size>".
+put() {
+  local hex
+  hex=$(sha256sum "$2")
+  hex=${hex%% *}
+  cp "$2" "$1/blobs/sha256/$hex"
+  echo "$hex $(stat -c %s "$2")"
+}
+
+from_archive() {
+  local archive=$1 dest=$2 ref=$3 work layer diff lhex lsize chex csize mhex msize tag=''
+  work=$(mktemp -d)
+  tar -C "$work" -xf "$archive" || die "cannot read archive $archive"
+  layer=$(jq -er '.[0].Layers[0]' "$work/manifest.json") || die "not a docker archive: $archive"
+  diff=$(sha256sum "$work/$layer")
+  gzip -nc "$work/$layer" >"$work/layer.gz"
+  mkdir -p "$dest/blobs/sha256"
+  read -r lhex lsize <<<"$(put "$dest" "$work/layer.gz")"
+  printf '{"architecture":"amd64","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":["sha256:%s"]}}' \
+    "${diff%% *}" >"$work/config"
+  read -r chex csize <<<"$(put "$dest" "$work/config")"
+  printf '{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:%s","size":%s},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"sha256:%s","size":%s}]}' \
+    "$chex" "$csize" "$lhex" "$lsize" >"$work/manifest"
+  read -r mhex msize <<<"$(put "$dest" "$work/manifest")"
+  ref=${ref#oci:}
+  if [[ "$ref" == *:* ]]; then
+    tag=",\"annotations\":{\"org.opencontainers.image.ref.name\":\"${ref#*:}\"}"
+  fi
+  echo '{"imageLayoutVersion":"1.0.0"}' >"$dest/oci-layout"
+  printf '{"schemaVersion":2,"manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:%s","size":%s%s}]}' \
+    "$mhex" "$msize" "$tag" >"$dest/index.json"
+  rm -rf "$work"
+}
+
+case $sub in
+  copy)
+    ((${#refs[@]} == 2)) || die "copy needs a source and a destination"
+    src=${refs[0]} dst=${refs[1]}
+    [[ "$dst" == oci:* ]] || die "unsupported destination $dst"
+    dest=$(oci_dir "$dst")
+    case $src in
+      docker-archive:*)
+        archive=${src#docker-archive:}
+        [[ -f "$archive" ]] || archive=${archive%:*:*}
+        [[ -f "$archive" ]] || die "no archive $src"
+        from_archive "$archive" "$dest" "$dst"
+        ;;
+      oci:*)
+        from=$(oci_dir "$src")
+        [[ -f "$from/index.json" ]] || die "no image in $from"
+        mkdir -p "$dest/blobs/sha256"
+        cp "$from"/blobs/sha256/* "$dest/blobs/sha256/"
+        cp "$from/oci-layout" "$from/index.json" "$dest/"
+        ;;
+      *) die "unsupported source $src" ;;
+    esac
+    if [[ -n "$digestfile" ]]; then oci_digest "$dest" >"$digestfile"; fi
+    ;;
+  inspect)
+    [[ "${refs[0]:-}" == oci:* ]] || die "unsupported image ${refs[0]:-}"
+    dir=$(oci_dir "${refs[0]}")
+    digest=$(oci_digest "$dir")
+    manifest="$dir/blobs/sha256/${digest#sha256:}"
+    case $mode in
+      raw) cat "$manifest" ;;
+      config)
+        config=$(jq -r .config.digest "$manifest")
+        cat "$dir/blobs/sha256/${config#sha256:}"
+        ;;
+      *Digest*) echo "$digest" ;;
+      *) jq -n --arg d "$digest" '{Digest: $d}' ;;
+    esac
+    ;;
+  *) die "unsupported command $sub" ;;
+esac
