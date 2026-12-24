@@ -240,3 +240,54 @@ assert_nothing_installed() {
   name=$(cat "$CS_OUT/binary-name")
   [[ "$name" == "$RUNNER_TEMP"/* || "$name" == "$TMPDIR"/* ]]
 }
+
+# assert_refused_before_download: nothing installed and curl was never called.
+assert_refused_before_download() {
+  assert_nothing_installed
+  if command grep -q '^curl ' "$STUB_LOG"; then
+    echo "curl was called" >&2
+    return 1
+  fi
+}
+
+@test "CI-T81 a successful run adds the CA settings for later steps to GITHUB_ENV" {
+  echo "EXISTING=1" >"$GITHUB_ENV"
+  cs_run
+  [[ "$status" -eq 0 ]]
+  local got expected
+  got=$(sort "$GITHUB_ENV")
+  expected=$(printf '%s\n' \
+    "EXISTING=1" \
+    "SSL_CERT_DIR=$CI_GUIX_CERT_DIR" \
+    "SSL_CERT_FILE=$CI_GUIX_CERT_DIR/ca-certificates.crt" \
+    "GIT_SSL_CAINFO=$CI_GUIX_CERT_DIR/ca-certificates.crt" | sort)
+  [[ "$got" == "$expected" ]] || {
+    printf 'GITHUB_ENV holds:\n%s\n' "$got" >&2
+    return 1
+  }
+}
+
+@test "CI-T82 an unset GITHUB_ENV stops the setup before any download" {
+  unset GITHUB_ENV
+  cs_run
+  assert_refused_before_download
+  [[ "$stderr" == *"GITHUB_ENV is not set"* ]]
+}
+
+@test "CI-T83 a missing CA bundle stops the setup before any download" {
+  rm "$CI_GUIX_CERT_DIR/ca-certificates.crt"
+  echo "EXISTING=1" >"$GITHUB_ENV"
+  cs_run
+  assert_refused_before_download
+  [[ "$stderr" == *"$CI_GUIX_CERT_DIR/ca-certificates.crt"* ]]
+  [[ "$(cat "$GITHUB_ENV")" == "EXISTING=1" ]]
+}
+
+@test "CI-T84 an empty CA bundle stops the setup before any download" {
+  : >"$CI_GUIX_CERT_DIR/ca-certificates.crt"
+  echo "EXISTING=1" >"$GITHUB_ENV"
+  cs_run
+  assert_refused_before_download
+  [[ "$stderr" == *"$CI_GUIX_CERT_DIR/ca-certificates.crt"* ]]
+  [[ "$(cat "$GITHUB_ENV")" == "EXISTING=1" ]]
+}
