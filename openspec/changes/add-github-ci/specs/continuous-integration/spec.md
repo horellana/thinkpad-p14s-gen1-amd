@@ -80,6 +80,11 @@ container.
 - **WHEN** the image also has top-level `etc` or `home` directories
 - **THEN** they are not extracted onto the runner
 
+#### Scenario: Checkout in the image has an old date
+- **WHEN** the image's `guix.git` checkout has a modification time that Guix
+  treats as expired
+- **THEN** the installed checkout has a current one, so Guix does not delete it
+
 #### Scenario: Daemon does not start
 - **WHEN** the daemon socket does not appear within the bounded wait
 - **THEN** the setup fails with a clear message

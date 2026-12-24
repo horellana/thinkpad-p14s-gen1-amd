@@ -99,8 +99,8 @@ Installing and pulling in each job depended on servers that failed in CI:
   waiting on Software Heritage.
 - In run 51621131794 `ftp.gnu.org` was unreachable once.
 
-In run 51663118581 (throwaway branch, first published image) `ci/setup-guix.sh`
-took 58 to 66 s instead of 12 to 18 minutes, and `unit`, `integration` and
+In run 51663842354 (throwaway branch, the image built by `ci/build-image.sh`)
+`ci/setup-guix.sh` took 57 to 95 s instead of 12 to 18 minutes, and `unit`, `integration` and
 `slow` passed. `integration` ran with git's network blocked, so its
 `guix time-machine` test used the image's checkout and not a clone.
 
@@ -112,7 +112,9 @@ an OCI layout in `OUTDIR`. It needs `skopeo`, which is not in `manifest.scm`,
 and about 10 GB of scratch space under `TMPDIR`:
 `TMPDIR=<dir on disk> guix shell -m manifest.scm skopeo -- ci/build-image.sh OUTDIR`.
 It never publishes: it prints the publish command and the digest, and the
-maintainer runs the command, so CI has no registry credentials.
+maintainer runs the command after `skopeo login docker.io`, so CI has no registry
+credentials. The published tag names the Guix commit and the image digest, so a
+rebuild does not move an older image's tag.
 `CI_IMAGE_NAME` (optional) replaces the default name
 `docker.io/horellanaf/guix-ci`. (`guix pack ... guix` is not used: that package
 is an older snapshot, 3190 commits behind the pin.)

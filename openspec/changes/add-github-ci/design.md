@@ -79,8 +79,8 @@ Trust: the pull is authenticated when the image is built. CI then trusts the
 digest, which says which bytes run, not that they are honest; `docs/ci.md`
 lists how to review an image. Rebuilds may give different digests.
 
-In run 51663118581 (throwaway branch, first published image) the setup took 58
-to 66 s instead of 12 to 18 minutes and `unit`, `integration` (with git's network
+In run 51663842354 (throwaway branch, the image built by `ci/build-image.sh`)
+the setup took 57 to 95 s instead of 12 to 18 minutes and `unit`, `integration` (with git's network
 blocked) and `slow` passed; `slow` now also runs 3 tests that used to skip
 because `~/.config/guix/current` was missing. Run 51661891321 had failed before
 the script refreshed the checkout's modification time: Guix deletes cached

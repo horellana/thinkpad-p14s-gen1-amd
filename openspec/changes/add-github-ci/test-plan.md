@@ -198,7 +198,7 @@ doc content beyond ASCII; single README parser (reviewer reads the code).
 | S2 | T17-T23 | `scripts/authenticate-channel.sh`, `tests/unit/authenticate-channel.bats`, `tests/integration/channel-auth.bats` |
 | S3 | T24-T46 | `scripts/kernel-watch.sh`, `tests/stubs/gh`, `tests/unit/kernel-watch.bats`, `tests/fixtures/kernel-watch/**` |
 | S4 | T47-T75 | `manifest.scm`, `.github/workflows/*.yml`, `tests/unit/workflows.bats`, `tests/unit/verify-ci.bats`, `tests/fixtures/workflows/**` |
-| S5 | T115-T119 | `ci/build-image.sh`, `ci/image-manifest.scm`, `tests/unit/build-image.bats`, `tests/fixtures/build-image/**` |
+| S5 | T115-T121 | `ci/build-image.sh`, `ci/image-manifest.scm`, `tests/unit/build-image.bats`, `tests/fixtures/build-image/**` |
 | SJ | T76-T78 | `tests/unit/ci-wiring.bats`, `tests/unit/lint.bats` |
 
 ## Resolved questions
@@ -268,3 +268,6 @@ S5, `tests/unit/build-image.bats`:
 - T118: `guix pull`, `guix pack` or clone fails (three sub-cases): nonzero, no
   digest printed, no finished image left.
 - T119: the checkout `HEAD` is not the pinned commit: fails.
+- T120: the printed publish command needs no containers policy; its tag names
+  the digest.
+- T121: a non-empty `OUTDIR` is refused and left as it was.
