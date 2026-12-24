@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Fixture docker for ci/setup-guix.sh. Logs argv to $STUB_LOG and keeps the
+# pulled images and created containers under $CI_FIXTURE_OUT/docker, so tests
+# see what was left behind. "export" writes a tar of $CI_FIXTURE_OUT/image, a
+# tiny stand-in for the image's file system.
+#   DOCKER_PULL_STATUSES="S1 S2 ..."  pull number n exits with status Sn (0 or
+#                                     absent: success)
+#   DOCKER_PULL_HANG_FIRST=1          the first pull hangs (60 s, $REAL_SLEEP)
+#   DOCKER_EXPORT_FAIL=1              export writes the stream, then fails
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log docker "$@"
+out=${CI_FIXTURE_OUT:?}
+state=$out/docker
+mkdir -p "$state/containers" "$state/images"
+
+die() {
+  echo "docker stub: $*" >&2
+  exit 1
+}
+
+# key REF: file name for an image reference.
+key() { printf '%s' "$1" | sha256sum | cut -d' ' -f1; }
+
+cmd=${1:-}
+shift || true
+case $cmd in
+  container)
+    cmd=${1:-}
+    shift || true
+    ;;
+  image)
+    [[ "${1:-}" == rm ]] || die "unsupported: image ${1:-}"
+    cmd=rmi
+    shift
+    ;;
+esac
+
+case $cmd in
+  pull)
+    echo pull >>"$state/pulls"
+    n=$(wc -l <"$state/pulls")
+    if [[ "${DOCKER_PULL_HANG_FIRST:-}" == 1 && "$n" -eq 1 ]]; then
+      echo "$$" >>"$out/hang.pids"
+      exec "${REAL_SLEEP:?}" 60
+    fi
+    read -ra statuses <<<"${DOCKER_PULL_STATUSES:-}"
+    st=${statuses[n - 1]:-0}
+    if ((st != 0)); then
+      echo "docker stub: pull failed" >&2
+      exit "$st"
+    fi
+    ref=${*: -1}
+    printf '%s\n' "$ref" >"$state/images/$(key "$ref")"
+    ;;
+  create)
+    ref='' name=''
+    while (($# > 0)); do
+      case $1 in
+        --name)
+          name=$2
+          shift 2
+          ;;
+        --name=*)
+          name=${1#--name=}
+          shift
+          ;;
+        --platform | --entrypoint) shift 2 ;;
+        -*) shift ;;
+        *)
+          ref=$1
+          break
+          ;;
+      esac
+    done
+    [[ -f "$state/images/$(key "$ref")" ]] || die "image $ref was not pulled"
+    id=${name:-fixturecontainer0001}
+    printf '%s\n' "$ref" >"$state/containers/$id"
+    printf '%s\n' "$id"
+    ;;
+  export)
+    dest='' id=''
+    while (($# > 0)); do
+      case $1 in
+        -o | --output)
+          dest=$2
+          shift 2
+          ;;
+        --output=*)
+          dest=${1#--output=}
+          shift
+          ;;
+        *)
+          id=$1
+          shift
+          ;;
+      esac
+    done
+    [[ -n "$id" && -f "$state/containers/$id" ]] || die "no such container: $id"
+    # The image layer has a fixed 1970 modification time.
+    tar -C "$out/image" --owner=0 --group=0 --mtime=@0 -cf "${dest:--}" \
+      .dockerenv dev etc gnu guix-ci home proc var
+    if [[ "${DOCKER_EXPORT_FAIL:-}" == 1 ]]; then
+      die "export interrupted"
+    fi
+    ;;
+  rm)
+    for a in "$@"; do
+      [[ "$a" == -* ]] && continue
+      [[ -f "$state/containers/$a" ]] || die "no such container: $a"
+      rm "$state/containers/$a"
+      printf '%s\n' "$a"
+    done
+    ;;
+  rmi)
+    force=0
+    for a in "$@"; do
+      case $a in
+        -f | --force) force=1 ;;
+        -*) ;;
+        *)
+          [[ -f "$state/images/$(key "$a")" ]] || die "no such image: $a"
+          if ((!force)) && command grep -qxF -- "$a" "$state/containers"/* 2>/dev/null; then
+            die "image $a is used by a container"
+          fi
+          rm "$state/images/$(key "$a")"
+          ;;
+      esac
+    done
+    ;;
+  *) die "unsupported command: $cmd" ;;
+esac

@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
-# Fixture guix for ci/setup-guix.sh: logs argv to $STUB_LOG and exits 0.
-# "guix pull" exits 1 when CI_FIXTURE_PULL_FAIL=1.
+# Fixture guix: logs argv to $STUB_LOG and fails. A fresh runner has no guix on PATH (the image's guix is inside the export).
 set -euo pipefail
 # shellcheck source=tests/stubs/lib.bash
 . "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
 
 stub_log guix "$@"
-
-if [[ "${1:-}" == pull && "${CI_FIXTURE_PULL_FAIL:-}" == 1 ]]; then
-  echo "guix pull: error: fixture failure" >&2
-  exit 1
-fi
-exit 0
+echo "guix stub: must not be run" >&2
+exit 1

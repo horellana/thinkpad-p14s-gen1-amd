@@ -1,7 +1,91 @@
 #!/usr/bin/env bash
-# Pass-through sudo: drops its own options and runs the command as is.
+# Pass-through sudo with a safety net: these tests run on a real Guix System, so
+# it refuses (status 97) any path outside $TEST_ROOT, whether absolute or
+# reached through "..", and any working directory outside it. Every refusal is
+# also recorded in $CI_FIXTURE_OUT/sudo.refused, which fails the test.
+# Exceptions: an absolute command must be under $TEST_ROOT or be a stub of this
+# directory; the home directory and shell given to useradd (a stub) are free.
 set -euo pipefail
-while (($# > 0)) && [[ "$1" == -* ]]; do
-  shift
+
+refuse() {
+  echo "sudo stub: refused: $*" >&2
+  if [[ -n "${CI_FIXTURE_OUT:-}" ]]; then
+    echo "$*" >>"$CI_FIXTURE_OUT/sudo.refused"
+  fi
+  exit 97
+}
+
+[[ -n "${TEST_ROOT:-}" ]] || refuse "TEST_ROOT is not set"
+root=$(realpath -m -- "$TEST_ROOT")
+[[ "$root" != / ]] || refuse "TEST_ROOT is /"
+stubs=$(realpath -m -- "$(dirname "${BASH_SOURCE[0]}")")
+
+inside() {
+  local real
+  real=$(realpath -m -- "$1")
+  [[ "$real" == "$root" || "$real" == "$root"/* ]]
+}
+
+inside "$PWD" || refuse "working directory $PWD"
+
+# check_arg ARG: every path-like word of ARG (split also at = : quotes and shell
+# operators, URLs removed) stays inside TEST_ROOT.
+check_arg() {
+  local s=$1 tok
+  while [[ "$s" =~ [a-z]+://[^[:space:]\"\']* ]]; do
+    s=${s/"${BASH_REMATCH[0]}"/ }
+  done
+  while IFS= read -r tok; do
+    if [[ "$tok" =~ ^-[A-Za-z](/.*)$ ]]; then
+      tok=${BASH_REMATCH[1]}
+    fi
+    [[ "$tok" == /* || "$tok" =~ (^|/)\.\.(/|$) ]] || continue
+    [[ "$tok" == /dev/null ]] && continue
+    inside "$tok" || refuse "path $tok"
+  done < <(printf '%s\n' "$s" | tr ' \t=:,<>;|&()"\047`' '[\n*]')
+}
+
+while (($# > 0)); do
+  case $1 in
+    -u | -g | --user | --group) shift 2 ;;
+    --)
+      shift
+      break
+      ;;
+    -*) shift ;;
+    *=*)
+      check_arg "$1"
+      export "${1?}"
+      shift
+      ;;
+    *) break ;;
+  esac
+done
+(($# > 0)) || exit 0
+
+cmd=$1
+if [[ "$cmd" == /* ]]; then
+  inside "$cmd" || [[ "$(dirname "$(realpath -m -- "$cmd")")" == "$stubs" ]] ||
+    refuse "command $cmd"
+else
+  check_arg "$cmd"
+fi
+
+skip=0
+for arg in "${@:2}"; do
+  if ((skip)); then
+    skip=0
+    continue
+  fi
+  if [[ "${cmd##*/}" == useradd ]]; then
+    case $arg in
+      -d | -s | --home-dir | --shell)
+        skip=1
+        continue
+        ;;
+      --home-dir=* | --shell=*) continue ;;
+    esac
+  fi
+  check_arg "$arg"
 done
 exec "$@"
