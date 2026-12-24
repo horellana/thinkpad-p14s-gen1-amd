@@ -241,3 +241,18 @@ doc content beyond ASCII; single README parser (reviewer reads the code).
 - T77 excludes `ci/vendor/` from shellcheck and the bare-grep check (upstream
   file, kept byte-identical), but not from the ASCII check if it is ASCII;
   otherwise it is excluded and the exclusion is named in the test.
+
+## Revision 3 (CA settings for later steps)
+
+Unit, in `tests/unit/ci-setup.bats` (slice S1). `ci/setup-guix.sh` also reads
+`GITHUB_ENV` and `CI_GUIX_CERT_DIR` (default `/etc/ssl/certs`).
+
+- T81 must: a successful run adds exactly `SSL_CERT_DIR=<dir>`,
+  `SSL_CERT_FILE=<dir>/ca-certificates.crt` and
+  `GIT_SSL_CAINFO=<dir>/ca-certificates.crt` to `$GITHUB_ENV` and keeps its
+  existing content.
+- T82 must: unset `GITHUB_ENV`: nonzero, stderr says it is not set, stops
+  before any download (no curl call, installer not run, no pull).
+- T83 must: missing `ca-certificates.crt`: nonzero naming the file, stops
+  before any download, `$GITHUB_ENV` unchanged.
+- T84 must: empty `ca-certificates.crt`: same as T83.

@@ -21,10 +21,20 @@ All in `.github/workflows/`. Every one has `permissions: contents: read`
   because `tests/integration/channel-auth.bats` clones the checkout and needs
   `origin/keyring` and the full history in that clone. Its stage step sets
   `BATS_TEST_TIMEOUT: 900`, so a hung integration test fails after 15 minutes
-  with its output instead of running into the 60-minute job timeout. The first
-  CI run hung in "the package builds from a channel pulled over file:// with
-  only the guix channel" (it runs `guix time-machine`); the cause is not yet
-  known.
+  with its output instead of running into the 60-minute job timeout. In CI run
+  47994338352, "the package builds from a channel pulled over file:// with only
+  the guix channel" (it runs `guix time-machine`) was killed after 780 s: Guix's
+  own git failed with status 128 on
+  `git clone --filter=blob:none https://git.guix.gnu.org/guix.git` (into
+  `~/.cache/guix/checkouts-v2/`), and Guix then waited on the Software Heritage
+  vault. The log does not show git's error text. Locally (2026-12-24, `ls-remote`
+  with Guix's `git-minimal` 2.55.0, the version CI used) git fails the same way
+  without CA variables ("SSL certificate verification failed: certificate signer
+  not trusted") and succeeds with them, so missing CA variables are the inferred
+  cause, not confirmed until a CI run passes that test. `ci/setup-guix.sh` now
+  sets them (see "How CI pins Guix"). The same partial clone with the variables
+  set took 70 s on the maintainer's machine (one run, 356 MB); the time on the
+  hosted runner is not known.
   A PR whose commits are not signed by a key in `.guix-authorizations` fails
   `authenticate`, including any PR from a fork; the maintainer re-signs such
   commits before merging.
@@ -59,6 +69,15 @@ before merging such a change is the maintainer's call.
 Each job runs `ci/setup-guix.sh`, which installs Guix and then runs
 `guix pull --channels=ci/channels.lock` into a job-local profile put first on
 `PATH`, so every `guix` the stages call is the pinned one.
+
+It also appends `SSL_CERT_DIR=/etc/ssl/certs`,
+`SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` and `GIT_SSL_CAINFO` (same
+file) to `$GITHUB_ENV`, so later steps of the job can verify TLS certificates in
+Guix's git. It stops before any download if `GITHUB_ENV` is unset or
+`ca-certificates.crt` is missing or empty. `CI_GUIX_CERT_DIR` (optional, default
+`/etc/ssl/certs`; used by tests) overrides the directory. The `unit` stage's
+`guix shell --pure` drops the three variables; the `integration` stage keeps
+them.
 
 - `ci/channels.lock`: the `guix` channel at a fixed commit, with its
   introduction.

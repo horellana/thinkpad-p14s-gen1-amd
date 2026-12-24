@@ -89,6 +89,18 @@ against stub downloads. Alternative rejected: a third-party "install Guix"
 action. It is one more party to trust, and it does not verify the
 installer's own pinned version this way.
 
+The setup script also appends `SSL_CERT_DIR`, `SSL_CERT_FILE` and
+`GIT_SSL_CAINFO`, pointing at the runner's `/etc/ssl/certs` (override:
+`CI_GUIX_CERT_DIR`, used by tests), to `$GITHUB_ENV`, so later steps inherit
+them; TLS verification stays on. It stops before any download if `GITHUB_ENV`
+is unset or the bundle is missing or empty. The reason is the failed clone in CI
+run 47994338352; missing CA variables are inferred from a local reproduction,
+not yet confirmed by a CI run (see `docs/ci.md`). Alternatives rejected: a
+workflow-level `env:` block (repeated in `ci.yml` and `build-spike.yml`, no
+clear failure when the bundle is missing); setting them only in the integration
+step (leaves `slow` and the build spike exposed); a longer test timeout (does
+not fix the failed clone).
+
 ### D3. One workflow per purpose, stages reused as they are
 
 - `.github/workflows/ci.yml` on `pull_request` (base `master`) and `push`
