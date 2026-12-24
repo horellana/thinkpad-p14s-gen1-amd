@@ -8,10 +8,15 @@
 # tarball signature (the signing key must be one of the three pinned
 # fingerprints), runs the installer with the tarball, then runs "guix pull"
 # with ci/channels.lock into a profile under $RUNNER_TEMP and puts that profile
-# first on $GITHUB_PATH.
+# first on $GITHUB_PATH. It also appends SSL_CERT_DIR, SSL_CERT_FILE and
+# GIT_SSL_CAINFO to $GITHUB_ENV, pointing at the host CA certificates in
+# $CI_GUIX_CERT_DIR (default /etc/ssl/certs): without such
+# variables the pulled Guix's own git may find no CA certificates and fail to
+# clone guix.git in later steps (see docs/ci.md).
 #
 # Environment: CI_GUIX_LOCK, CI_GUIX_KEYS, CI_GUIX_INSTALLER, CI_GUIX_MIRROR,
-# RUNNER_TEMP (or TMPDIR), GITHUB_PATH. Nothing is written into the repository.
+# CI_GUIX_CERT_DIR, RUNNER_TEMP (or TMPDIR), GITHUB_PATH, GITHUB_ENV. Nothing is
+# written into the repository.
 set -euo pipefail
 
 die() {
@@ -26,6 +31,8 @@ installer=${CI_GUIX_INSTALLER:-$repo/ci/vendor/guix-install.sh}
 channels=$repo/ci/channels.lock
 mirror=${CI_GUIX_MIRROR:-https://ftp.gnu.org/gnu/guix}
 mirror=${mirror%/}
+cert_dir=${CI_GUIX_CERT_DIR:-/etc/ssl/certs}
+cert_bundle=$cert_dir/ca-certificates.crt
 
 [[ -f "$lock" ]] || die "missing lock file $lock"
 [[ -f "$keys" ]] || die "missing key file $keys"
@@ -33,6 +40,9 @@ mirror=${mirror%/}
 [[ -f "$channels" ]] || die "missing channels file $channels"
 github_path=${GITHUB_PATH:-}
 [[ -n "$github_path" ]] || die "GITHUB_PATH is not set"
+github_env=${GITHUB_ENV:-}
+[[ -n "$github_env" ]] || die "GITHUB_ENV is not set"
+[[ -s "$cert_bundle" ]] || die "missing or empty CA bundle $cert_bundle"
 
 # lock_value KEY: value of KEY=value in the lock (surrounding quotes stripped);
 # fails naming the key when it is missing or empty.
@@ -110,3 +120,8 @@ mkdir -p "$(dirname "$profile")"
 guix pull --channels="$channels" --profile="$profile"
 guix describe --profile="$profile"
 echo "$profile/bin" >>"$github_path"
+{
+  echo "SSL_CERT_DIR=$cert_dir"
+  echo "SSL_CERT_FILE=$cert_bundle"
+  echo "GIT_SSL_CAINFO=$cert_bundle"
+} >>"$github_env"
