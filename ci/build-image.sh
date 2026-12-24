@@ -199,5 +199,9 @@ cp -R "$oci/blobs" "$oci/oci-layout" "$out/"
 cp "$oci/index.json" "$out/"
 filling=0
 
-echo "build-image: to publish: skopeo copy --preserve-digests oci:$out:$tag docker://$name:$tag" >&2
+# The digest in the published tag keeps a rebuild from moving an older image's
+# tag. --insecure-policy: the host may have no containers policy, and the source
+# is the local layout.
+echo "build-image: to publish: skopeo --insecure-policy copy --preserve-digests" \
+  "oci:$out:$tag docker://$name:$tag-${digest:7:12}" >&2
 echo "$name@$digest"
