@@ -26,7 +26,8 @@ bi_setup() {
   mkdir -p "$BI_STORE" "$RUNNER_TEMP" "$TEST_ROOT/cwd"
   # The real git behind the stub may not reach any remote or host config.
   export GIT_ALLOW_PROTOCOL=none GIT_CONFIG_NOSYSTEM=1
-  unset CI_IMAGE_NAME STUB_HEAD STUB_GIT_CLONE_FAIL STUB_GUIX_PULL_FAIL STUB_GUIX_PACK_FAIL
+  unset CI_IMAGE_NAME STUB_HEAD STUB_GIT_CLONE_FAIL STUB_GUIX_PULL_FAIL STUB_GUIX_PACK_FAIL \
+    STUB_GUIX_TIME_MACHINE_FAIL
 }
 
 # bi_run: run ci/build-image.sh OUTDIR from an unrelated directory. Fails the

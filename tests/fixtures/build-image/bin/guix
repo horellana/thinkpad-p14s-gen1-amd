@@ -7,7 +7,8 @@
 #   time-machine ... : writes a reflog and FETCH_HEAD into every checkout under
 #     $XDG_CACHE_HOME/guix/checkouts-v2, as a real fetch would.
 #   describe: reports the pinned commit.
-# STUB_GUIX_PULL_FAIL=1 / STUB_GUIX_PACK_FAIL=1 make pull / pack fail.
+# STUB_GUIX_PULL_FAIL=1 / STUB_GUIX_PACK_FAIL=1 / STUB_GUIX_TIME_MACHINE_FAIL=1
+# make pull / pack / time-machine fail.
 set -euo pipefail
 self=$(readlink -f "${BASH_SOURCE[0]}")
 # shellcheck source=tests/stubs/lib.bash
@@ -75,6 +76,10 @@ pack() {
 
 time_machine() {
   local git_dir
+  if [[ "${STUB_GUIX_TIME_MACHINE_FAIL:-}" == 1 ]]; then
+    echo "guix time-machine: error: fixture failure" >&2
+    exit 1
+  fi
   for git_dir in "${XDG_CACHE_HOME:-$HOME/.cache}"/guix/checkouts-v2/*/.git; do
     [[ -d "$git_dir" ]] || continue
     mkdir -p "$git_dir/logs"

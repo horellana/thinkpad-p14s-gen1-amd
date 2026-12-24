@@ -113,3 +113,33 @@ teardown() {
   bi_logged '^git (.* )?clone '
   bi_assert_no_image
 }
+
+@test "CI-T118 a failing guix time-machine fails the build and leaves no image" {
+  export STUB_GUIX_TIME_MACHINE_FAIL=1
+  bi_run
+  bi_logged '^guix time-machine '
+  bi_assert_no_image
+}
+
+@test "CI-T120 the printed publish command needs no containers policy and its tag names the digest" {
+  bi_run
+  echo "$output $stderr"
+  [[ "$status" -eq 0 ]]
+  local digest expected
+  digest=$(bi_image_digest)
+  expected="skopeo --insecure-policy copy --preserve-digests oci:$BI_OUT:guix-${BI_PIN:0:12}"
+  expected+=" docker://$BI_NAME:guix-${BI_PIN:0:12}-${digest:7:12}"
+  [[ "$stderr" == *"$expected"* ]]
+}
+
+@test "CI-T121 a non-empty OUTDIR is refused and left as it was" {
+  mkdir -p "$BI_OUT/blobs"
+  echo mine >"$BI_OUT/blobs/file"
+  echo mine >"$BI_OUT/index.json"
+  bi_run
+  echo "$output $stderr"
+  [[ "$status" -ne 0 && "$status" -ne 124 ]]
+  [[ "$stderr" == *"not an empty directory"* ]]
+  [[ "$(cat "$BI_OUT/blobs/file" "$BI_OUT/index.json")" == $'mine\nmine' ]]
+  [[ ! -s "$STUB_LOG" ]]
+}
