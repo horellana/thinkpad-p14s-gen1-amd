@@ -43,27 +43,61 @@ repository and published as a workflow artifact, and SHALL NOT be committed.
 ### Requirement: Guix revision is pinned by the repository
 
 Every `guix` command a CI check runs SHALL use the Guix revision named in
-`ci/channels.lock`. Guix SHALL be installed from the release tarball named in
-the repository, accepted only when its SHA-256 matches the pinned value and its
-OpenPGP signature is valid and made by one of the pinned release-key
-fingerprints. The installer script SHALL be accepted only when its SHA-256
-matches the pinned value.
+`ci/channels.lock`. Guix SHALL be installed from the container image that
+`ci/image.lock` references by SHA-256 digest; a reference without a full digest
+SHALL be rejected. The setup SHALL fail when the Guix commit in the image
+differs from the one in `ci/channels.lock`.
 
 #### Scenario: Same commit, same Guix
 - **WHEN** CI runs twice on the same commit on different days
 - **THEN** `guix describe` reports the same `guix` channel commit in both runs
 
-#### Scenario: Tampered tarball
-- **WHEN** the downloaded Guix tarball's SHA-256 differs from the pinned value
-- **THEN** the setup fails before running the installer
+#### Scenario: Image referenced without a digest
+- **WHEN** `ci/image.lock` is missing, empty, names only a tag or has a short digest
+- **THEN** the setup fails naming the lock, without calling docker
 
-#### Scenario: Signature by an unpinned key
-- **WHEN** the tarball signature is valid but made by a key whose fingerprint is not pinned
-- **THEN** the setup fails before running the installer
+#### Scenario: Image and channel pin differ
+- **WHEN** the image's Guix commit is not the one in `ci/channels.lock`
+- **THEN** the setup fails naming both commits and does not put that Guix on `PATH`
 
-#### Scenario: Tampered installer script
-- **WHEN** the installer script's SHA-256 differs from the pinned value
-- **THEN** the setup fails without executing it
+### Requirement: Guix setup is bounded and isolated
+
+Each image pull attempt SHALL have a time limit, and the pull SHALL be attempted
+at most three times with a delay before each retry. From the image only `gnu`,
+`var/guix` and `guix-ci` SHALL be extracted onto the runner. `guix-daemon` SHALL
+run with its normal build isolation, and the setup SHALL NOT use a privileged
+container.
+
+#### Scenario: Transient pull failure
+- **WHEN** the image pull fails or hangs and a later attempt succeeds
+- **THEN** the setup succeeds
+
+#### Scenario: Image cannot be pulled
+- **WHEN** all three attempts fail
+- **THEN** the setup fails, extracts nothing and leaves `GITHUB_PATH` and `GITHUB_ENV` unchanged
+
+#### Scenario: Image holds other directories
+- **WHEN** the image also has top-level `etc` or `home` directories
+- **THEN** they are not extracted onto the runner
+
+#### Scenario: Daemon does not start
+- **WHEN** the daemon socket does not appear within the bounded wait
+- **THEN** the setup fails with a clear message
+
+### Requirement: The CI image is built from the pins and published by hand
+
+The repository SHALL provide a script that builds the CI image from
+`ci/channels.lock`, `manifest.scm` and `manifest-kernel.scm` with an
+authenticated `guix pull`. The script SHALL NOT publish the image, and CI SHALL
+NOT hold registry credentials.
+
+#### Scenario: Image built
+- **WHEN** the build succeeds
+- **THEN** it leaves an OCI layout and prints the publish command and the digest, without running a push or login
+
+#### Scenario: Build step fails
+- **WHEN** the pull, the pack or the clone fails, or the checkout is not at the pinned commit
+- **THEN** the script fails, prints no digest and leaves no finished image
 
 ### Requirement: Channel authentication check
 

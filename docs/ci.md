@@ -21,20 +21,7 @@ All in `.github/workflows/`. Every one has `permissions: contents: read`
   because `tests/integration/channel-auth.bats` clones the checkout and needs
   `origin/keyring` and the full history in that clone. Its stage step sets
   `BATS_TEST_TIMEOUT: 900`, so a hung integration test fails after 15 minutes
-  with its output instead of running into the 60-minute job timeout. In CI run
-  47994338352, "the package builds from a channel pulled over file:// with only
-  the guix channel" (it runs `guix time-machine`) was killed after 780 s: Guix's
-  own git failed with status 128 on
-  `git clone --filter=blob:none https://git.guix.gnu.org/guix.git` (into
-  `~/.cache/guix/checkouts-v2/`), and Guix then waited on the Software Heritage
-  vault. The log does not show git's error text. Locally (2026-12-24, `ls-remote`
-  with Guix's `git-minimal` 2.55.0, the version CI used) git fails the same way
-  without CA variables ("SSL certificate verification failed: certificate signer
-  not trusted") and succeeds with them, so missing CA variables are the inferred
-  cause, not confirmed until a CI run passes that test. `ci/setup-guix.sh` now
-  sets them (see "How CI pins Guix"). The same partial clone with the variables
-  set took 70 s on the maintainer's machine (one run, 356 MB); the time on the
-  hosted runner is not known.
+  with its output instead of running into the 60-minute job timeout.
   A PR whose commits are not signed by a key in `.guix-authorizations` fails
   `authenticate`, including any PR from a fork; the maintainer re-signs such
   commits before merging.
@@ -66,44 +53,96 @@ before merging such a change is the maintainer's call.
 
 ## How CI pins Guix
 
-Each job runs `ci/setup-guix.sh`, which installs Guix and then runs
-`guix pull --channels=ci/channels.lock` into a job-local profile put first on
-`PATH`, so every `guix` the stages call is the pinned one.
-
-It also appends `SSL_CERT_DIR=/etc/ssl/certs`,
-`SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` and `GIT_SSL_CAINFO` (same
-file) to `$GITHUB_ENV`, so later steps of the job can verify TLS certificates in
-Guix's git. It stops before any download if `GITHUB_ENV` is unset or
-`ca-certificates.crt` is missing or empty. `CI_GUIX_CERT_DIR` (optional, default
-`/etc/ssl/certs`; used by tests) overrides the directory. The `unit` stage's
-`guix shell --pure` drops the three variables; the `integration` stage keeps
-them.
+Each job runs `ci/setup-guix.sh`, which installs Guix from a prebuilt public
+Docker image instead of running the installer and `guix pull` on the runner.
 
 - `ci/channels.lock`: the `guix` channel at a fixed commit, with its
-  introduction.
-- `ci/guix-install.lock`: the release tarball name and SHA-256, the installer
-  script's commit, URL and SHA-256, and the three release-key fingerprints.
-- `ci/guix-release-keys.asc`: the three release public keys. The setup script
-  requires a valid tarball signature by one of the pinned fingerprints.
+  introduction. It lives outside `channel/` because `guix pull` of this channel
+  compiles every `.scm` there.
+- `ci/image.lock`: one line, `docker.io/<name>@sha256:<digest>`
+  (`docker.io/horellanaf/guix-ci`).
 
-Both locks live outside `channel/` because `guix pull` of this channel compiles
-every `.scm` there.
+The script pulls the image (at most 3 attempts of 300 s each, with a delay
+before each retry), extracts `gnu`, `var/guix` and `guix-ci` onto the runner,
+creates the build users and starts `guix-daemon` with normal build isolation
+(no privileged container). It links `~/.config/guix/current`, puts the image's
+complete `guix.git` checkout in `~/.cache/guix/checkouts-v2` with a current
+modification time (Guix deletes checkouts older than 90 days, and the image's
+have a fixed 1970 date), and fails if the
+image's Guix commit differs from `ci/channels.lock`. Only then does it put the
+image's Guix first on `PATH`.
+
+It also appends `SSL_CERT_DIR`, `SSL_CERT_FILE` and `GIT_SSL_CAINFO`, pointing
+at the runner's CA certificates, to `$GITHUB_ENV`, so Guix's git can verify TLS
+certificates in later steps. The `unit` stage's `guix shell --pure` drops the
+three variables; the `integration` stage keeps them. The script stops before
+pulling if `GITHUB_PATH` or `GITHUB_ENV` is unset, or the CA bundle or the image
+lock is unusable.
+
+All of these variables are optional:
+
+| Variable | Default when unset | Use |
+|---|---|---|
+| `CI_GUIX_IMAGE_LOCK` | `ci/image.lock` | image reference file |
+| `CI_GUIX_ROOT` | `/` | prefix for what is extracted and the daemon socket (tests) |
+| `CI_GUIX_PULL_TIMEOUT` | `300` | seconds per `docker pull` attempt |
+| `CI_GUIX_CERT_DIR` | `/etc/ssl/certs` | directory holding `ca-certificates.crt` |
+
+### Why an image
+
+Installing and pulling in each job depended on servers that failed in CI:
+
+- Without the CA variables Guix's git reported "certificate signer not
+  trusted". With them, run 51618819763 got HTTP 504 from `git.guix.gnu.org`
+  and cut transfers from `codeberg.org`, also with Ubuntu's git.
+- In run 51511054747 `guix pull` itself failed, once after about 40 minutes
+  waiting on Software Heritage.
+- In run 51621131794 `ftp.gnu.org` was unreachable once.
+
+In run 51663118581 (throwaway branch, first published image) `ci/setup-guix.sh`
+took 58 to 66 s instead of 12 to 18 minutes, and `unit`, `integration` and
+`slow` passed. `integration` ran with git's network blocked, so its
+`guix time-machine` test used the image's checkout and not a clone.
+
+### Building and publishing the image
+
+`ci/build-image.sh OUTDIR` pulls Guix from `ci/channels.lock`, adds the tools of
+`manifest.scm` and `manifest-kernel.scm` and a `guix.git` checkout, and leaves
+an OCI layout in `OUTDIR`. It needs `skopeo`, which is not in `manifest.scm`,
+and about 10 GB of scratch space under `TMPDIR`:
+`TMPDIR=<dir on disk> guix shell -m manifest.scm skopeo -- ci/build-image.sh OUTDIR`.
+It never publishes: it prints the publish command and the digest, and the
+maintainer runs the command, so CI has no registry credentials.
+`CI_IMAGE_NAME` (optional) replaces the default name
+`docker.io/horellanaf/guix-ci`. (`guix pack ... guix` is not used: that package
+is an older snapshot, 3190 commits behind the pin.)
+
+Keep the OCI layout: if Docker Hub loses the image, CI stops.
+
+### Trust and review
+
+The pull from `ci/channels.lock` is authenticated when the image is built. CI
+then trusts the digest, which fixes which bytes run, not that they are honest.
+To review an image:
+
+- run `git fsck` on its checkout and check that `HEAD` is the pinned commit;
+- run `guix pull` locally from the same lock and compare `guix hash -S nar` of
+  the store items;
+- list its layers.
+
+A rebuild may give a different digest.
 
 ### Bumping a pin
 
 Each bump is its own commit, signed, with its own CI run.
 
-- `ci/channels.lock`: choose the new Guix commit. `guix weather` for that
-  commit must show substitutes for `clang-23`, `lld-23` and `llvm-23`;
-  otherwise the `slow` job builds LLVM and hits its timeout. Check that
-  `guix pull --channels=ci/channels.lock --profile=<tmp>` works locally, and put
-  the `guix weather` output in the commit message. Like the LLVM pin, it is not
-  changed by `update-linux.sh`.
-- `ci/guix-install.lock` and `ci/guix-release-keys.asc`: update the tarball
-  name and SHA-256 (`sha256sum` on a downloaded copy), the installer commit,
-  URL and SHA-256, and the fingerprints together. The fingerprints must equal
-  the ones hard-coded in the downloaded installer, and the `.asc` must hold
-  exactly those keys. Run `tests/unit/ci-setup.bats`.
+- Guix: change `ci/channels.lock`, build the image, publish it, and update
+  `ci/image.lock` in the same commit. `guix weather` for the new commit must
+  show substitutes for `clang-23`, `lld-23` and `llvm-23`; otherwise the `slow`
+  job builds LLVM and hits its timeout. Put the `guix weather` output in the
+  commit message. Like the LLVM pin, it is not changed by `update-linux.sh`.
+- A change to the manifests alone needs no new image; CI only downloads more
+  until the next one.
 - Actions: replace the full SHA in the workflow with the new release's commit;
   `tests/unit/workflows.bats` rejects anything that is not a 40-hex SHA.
 

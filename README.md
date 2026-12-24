@@ -73,7 +73,7 @@ keep-modules.list        modules kept regardless of what modprobed-db saw
 trim.config              =y cuts applied when regenerating the defconfig
 manifest.scm             tools for tests (manifest-kernel.scm may add the slow-test tools)
 tests/                   bats: unit/, integration/, vm/, stubs/, fixtures/, helpers/
-ci/                      Guix pins and setup script for GitHub Actions (see docs/ci.md)
+ci/                      Guix and image pins and scripts for GitHub Actions (see docs/ci.md)
 .github/workflows/       ci.yml, kernel-watch.yml, build-spike.yml
 docs/                    install, ci, measurement, modprobed-db, manual-checks, results/
 openspec/                specs, design and tasks of the change

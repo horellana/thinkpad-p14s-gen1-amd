@@ -10,15 +10,11 @@ See proposal.md (Why). Facts the design relies on, checked on 2026-12-07:
   "hardware acceleration for Android". Pull requests from forks get no secrets
   and a read-only `GITHUB_TOKEN`. GitHub advises against self-hosted runners on
   public repositories and recommends pinning actions to a full commit SHA.
-- The Guix installer (`etc/guix-install.sh` at Guix commit `b79e740`, read
-  locally because guix.gnu.org refuses automated fetches) downloads
-  `<version>.tar.xz` and `.sig` from `ftp.gnu.org/gnu/guix/`, picks the
-  latest version at run time, and runs `gpg --verify`. That command accepts a
-  signature by any key in the keyring; the three release keys are fingerprints
-  hard-coded in the script, and the keys themselves are downloaded from
-  codeberg.org. `GUIX_BINARY_FILE_NAME` installs a tarball that was already
-  downloaded. `yes '' |` answers every prompt with its default ("yes"),
-  including the one that authorizes the ci.guix and bordeaux substitutes.
+- Installing Guix and running `guix pull` in each job depended on servers that
+  failed in CI: `guix pull` itself in run 51511054747 (once after about 40
+  minutes waiting on Software Heritage), HTTP 504 from `git.guix.gnu.org` and
+  transfers cut by `codeberg.org` in run 51618819763, and `ftp.gnu.org`
+  unreachable in run 51621131794.
 - Every stage in `scripts/stages/` calls `guix` (or `guix shell`) from `PATH`.
   `scripts/verify.sh` honours `VERIFY_RESULTS_DIR`.
 - `tests/integration/channel-auth.bats` clones the repository, creates the
@@ -34,72 +30,72 @@ See proposal.md (Why). Facts the design relies on, checked on 2026-12-07:
 
 **Goals:**
 - The CI result depends only on the commit under test, `ci/channels.lock` and
-  the pinned Guix installer inputs, not on the day it runs.
+  the image named in `ci/image.lock`, not on the day it runs.
 - Workflows and the release-watch logic are testable with bats, offline, like
   the rest of the repository.
 
 **Non-Goals:**
-- Caching `/gnu/store` between runs. Substitutes from ci.guix and bordeaux
-  cover upstream packages; an `actions/cache` of the store is large, partial
-  and an extra input to trust. Revisit with numbers if CI time becomes a
-  problem.
+- Caching `/gnu/store` between runs with `actions/cache` (D2). Substitutes from
+  ci.guix and bordeaux cover what the image lacks.
 - Making the CI wait for or check a local `verify.sh` run (accepted risk in
   the proposal).
 
 ## Decisions
 
-### D1. Pinned Guix: `guix pull` into a job-local profile, not `time-machine`
+### D1. Pinned Guix: one profile first on `PATH`, not `time-machine`
 
-Each job installs Guix, then runs
-`guix pull --channels=ci/channels.lock --profile=$RUNNER_TEMP/guix` and puts
-that profile first on `PATH`. The stages call `guix shell` themselves, so
-wrapping `verify.sh` in `guix time-machine -- ...` would pin only the outer
-command: the nested `guix` would still be the installer's. Pulling into a
-profile pins every `guix` the stages run without editing them.
-Alternative rejected: editing every stage to go through `time-machine`
-(couples the local workflow to CI).
+The stages call `guix shell` themselves, so wrapping `verify.sh` in
+`guix time-machine -- ...` would pin only the outer command. Putting the profile
+of the pinned Guix first on `PATH` pins every `guix` the stages run without
+editing them. Alternative rejected: editing every stage to go through
+`time-machine` (couples the local workflow to CI).
 
 `ci/channels.lock` is a channels file with only the `guix` channel at a fixed
-commit, plus its introduction, so the pull is authenticated. It is outside
-`channel/` because `guix pull` of this channel compiles every `.scm` there.
+commit, plus its introduction. It is outside `channel/` because `guix pull` of
+this channel compiles every `.scm` there.
 
-### D2. Guix installer inputs are pinned and verified in the repository
+### D2. Guix comes from a prebuilt image pinned by digest
 
-`ci/guix-install.lock` (shell-readable `KEY=value` lines) holds: the release
-tarball file name and SHA-256, the installer script's Guix commit and
-SHA-256, and the three release-key fingerprints. The installer itself is
-committed as `ci/vendor/guix-install.sh`, a byte-identical copy of
-`etc/guix-install.sh` at the pinned commit: codeberg.org truncated or reset
-its raw downloads repeatedly while the pin was written, so fetching it in every
-job would make CI fail for network reasons. The three public keys are
-committed as `ci/guix-release-keys.asc` (offline, reviewable; a test checks it
-holds exactly the pinned fingerprints). The setup script, `ci/setup-guix.sh`:
+`ci/build-image.sh OUTDIR`, run by the maintainer, does an authenticated
+`guix pull` from `ci/channels.lock`, packs that profile and the tools of
+`manifest.scm` and `manifest-kernel.scm` (`guix pack -f docker`), and adds a
+complete `guix.git` checkout at the pin as a second layer. It leaves an OCI
+layout and prints the publish command and digest; it never publishes, so CI has
+no registry credentials. `ci/image.lock` holds
+`docker.io/horellanaf/guix-ci@sha256:<digest>`.
 
-1. downloads the tarball and its `.sig` from ftp.gnu.org, each with an
-   explicit timeout;
-2. checks the SHA-256 of the tarball and of the vendored installer; a
-   mismatch stops the job before the installer runs;
-3. imports `ci/guix-release-keys.asc` into a private keyring and requires `gpg --status-fd` to report
-   `VALIDSIG` with one of the pinned fingerprints, closing the "any key in the
-   keyring" gap of the installer's own check;
-4. runs the installer with `GUIX_BINARY_FILE_NAME` and `yes ''`.
+`ci/setup-guix.sh` pulls that reference (3 attempts, 300 s each), extracts only
+`gnu`, `var/guix` and `guix-ci`, creates the build users, starts `guix-daemon`
+with normal isolation (no privileged container), links `~/.config/guix/current`,
+puts the checkout in `~/.cache/guix/checkouts-v2` and fails if the image's Guix
+commit differs from `ci/channels.lock`.
 
-The setup script is a plain bash file, so it is shellchecked and unit-tested
-against stub downloads. Alternative rejected: a third-party "install Guix"
-action. It is one more party to trust, and it does not verify the
-installer's own pinned version this way.
+It also appends `SSL_CERT_DIR`, `SSL_CERT_FILE` and `GIT_SSL_CAINFO`, pointing
+at the runner's `/etc/ssl/certs`, to `$GITHUB_ENV`; TLS verification stays on.
+These variables are necessary for Guix's git but were not sufficient on their
+own (run 51618819763).
 
-The setup script also appends `SSL_CERT_DIR`, `SSL_CERT_FILE` and
-`GIT_SSL_CAINFO`, pointing at the runner's `/etc/ssl/certs` (override:
-`CI_GUIX_CERT_DIR`, used by tests), to `$GITHUB_ENV`, so later steps inherit
-them; TLS verification stays on. It stops before any download if `GITHUB_ENV`
-is unset or the bundle is missing or empty. The reason is the failed clone in CI
-run 47994338352; missing CA variables are inferred from a local reproduction,
-not yet confirmed by a CI run (see `docs/ci.md`). Alternatives rejected: a
-workflow-level `env:` block (repeated in `ci.yml` and `build-spike.yml`, no
-clear failure when the bundle is missing); setting them only in the integration
-step (leaves `slow` and the build spike exposed); a longer test timeout (does
-not fix the failed clone).
+Trust: the pull is authenticated when the image is built. CI then trusts the
+digest, which says which bytes run, not that they are honest; `docs/ci.md`
+lists how to review an image. Rebuilds may give different digests.
+
+In run 51663118581 (throwaway branch, first published image) the setup took 58
+to 66 s instead of 12 to 18 minutes and `unit`, `integration` (with git's network
+blocked) and `slow` passed; `slow` now also runs 3 tests that used to skip
+because `~/.config/guix/current` was missing. Run 51661891321 had failed before
+the script refreshed the checkout's modification time: Guix deletes cached
+checkouts older than 90 days and the image layer has a 1970 date.
+
+Alternatives rejected:
+- the installer plus `guix pull` in every job (the earlier design): depends on
+  the failing servers;
+- a personal GitHub mirror of `guix.git`: worked in run 51621131794, attempt 2,
+  but depends on a third party;
+- an own fork: still 14 minutes per job;
+- `actions/cache`: cold runs still depend on the failing server;
+- the CA variables alone: not sufficient;
+- `guix pack ... guix`: that package is an older snapshot, 3190 commits behind
+  the pin.
 
 ### D3. One workflow per purpose, stages reused as they are
 
@@ -196,20 +192,19 @@ it and still breaks `guix pull`.
   `slow` builds LLVM] → the pin is accepted only after `guix weather` shows
   them; the `slow` timeout stops a run that is compiling LLVM instead of
   hanging for 6 hours.
-- [Guix setup is repeated in every job, several minutes each] → accepted for
-  isolation and simplicity; revisit with measured setup time.
+- [Guix setup is repeated in every job] → accepted for isolation and
+  simplicity.
 - [14 GB disk is too small for `slow` (store + kernel source + LLVM 23)] → the
   first CI run records `df`; if it fails, free runner space (remove preinstalled
   SDKs) in the setup script, as a measured follow-up.
-- [The pinned tarball disappears or moves upstream] → the download fails
-  loudly with its URL; bump the pin in its own commit.
-- [The vendored installer goes stale] → it is replaced only together with the
-  installer commit and SHA-256 in `ci/guix-install.lock`, in its own commit,
-  copied from the pinned commit and checked with `cmp` against a Guix
-  checkout.
-- [`ci/channels.lock` drifts behind what users `guix pull`] → bump it in its
-  own commit with a full CI run, like the LLVM pin; the watch job does not
-  cover this.
+- [Docker Hub loses the image or is unreachable] → bounded retries, then the job
+  fails; without the image CI stops, so the maintainer keeps the OCI layout.
+- [A published image is not what the pins describe] → the digest only fixes the
+  bytes; the setup checks the Guix commit, and the maintainer can review the
+  image (`docs/ci.md`).
+- [`ci/channels.lock` drifts behind what users `guix pull`] → bump it with a new
+  image in its own commit with a full CI run, like the LLVM pin; the watch job
+  does not cover this.
 - [kernel.org `releases.json` changes format] → the watch script fails with a
   clear error and the scheduled run is red; no issue is opened by mistake.
 - [The PR head is tested, not the merge with `master`] → topic branches are
@@ -228,12 +223,11 @@ it and still breaks `guix pull`.
 ## Migration Plan
 
 Additive: no existing script or stage changes behavior, apart from
-`channel-auth.bats` calling the new authentication script. Rollback: revert
-the commits; GitHub then runs nothing. The repository settings in D8 are
-reverted by hand.
+`channel-auth.bats` calling the new authentication script. The maintainer
+publishes the image before the commit that names its digest can pass CI.
+Rollback: revert the commits; GitHub then runs nothing. The published image and
+the repository settings in D8 are removed by hand.
 
 ## Open Questions
 
-- Exact download URL of `etc/guix-install.sh` at a pinned commit on
-  codeberg.org (raw URL format), to confirm when writing `ci/guix-install.lock`.
 - Daily schedule time (UTC); any off-peak hour works.

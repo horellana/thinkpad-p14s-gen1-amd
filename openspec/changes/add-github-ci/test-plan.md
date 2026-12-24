@@ -13,14 +13,18 @@ heavy commands. Reuse `tests/helpers/common.bash` (`common_setup`,
 
 ## Interfaces
 
-- `ci/setup-guix.sh`: reads `CI_GUIX_LOCK` (lock file path, default
-  `ci/guix-install.lock`), `CI_GUIX_MIRROR` (base URL of tarball and `.sig`;
-  `file://` in tests), `CI_GUIX_KEYS` (default `ci/guix-release-keys.asc`),
-  `RUNNER_TEMP`, `GITHUB_PATH`, `CI_GUIX_INSTALLER` (default
-  `ci/vendor/guix-install.sh`; revision 2: the installer is vendored, never
-  downloaded, and its SHA-256 is still checked). Downloads
-  with curl and `--max-time`. If it calls `sudo`, tests put a pass-through
-  `sudo` stub on PATH. Private GNUPGHOME for verification.
+- `ci/setup-guix.sh`: reads `CI_GUIX_IMAGE_LOCK` (default `ci/image.lock`),
+  `CI_GUIX_ROOT` (default `/`), `CI_GUIX_PULL_TIMEOUT` (default 300),
+  `CI_GUIX_CERT_DIR` (default `/etc/ssl/certs`), `RUNNER_TEMP`, `GITHUB_PATH`,
+  `GITHUB_ENV`. Root commands go through `sudo`. Tests stub `docker`,
+  `useradd`, `groupadd`, `chgrp`, `systemd-run` (creates the socket path) and
+  `sleep` in `tests/fixtures/ci-setup/bin/`; the `sudo` stub refuses any
+  absolute path argument outside `$TEST_ROOT`, and the setup always runs with
+  `CI_GUIX_ROOT` under `$TEST_ROOT`.
+- `ci/build-image.sh OUTDIR`: leaves an OCI layout in `OUTDIR`; last stdout line
+  is `name@sha256:<digest>` (name from `CI_IMAGE_NAME`, default
+  `docker.io/horellanaf/guix-ci`). Tests stub `guix`, `git` and `skopeo` in
+  `tests/fixtures/build-image/`.
 - `scripts/authenticate-channel.sh [DIR]` (default `.`): reads `DIR/README.md`
   introduction, authenticates DIR up to `git -C DIR rev-parse HEAD`. The
   workflow creates the local `keyring` branch, not the script.
@@ -42,41 +46,15 @@ heavy commands. Reuse `tests/helpers/common.bash` (`common_setup`,
 
 ## S1 Guix setup (tests/unit/ci-setup.bats, tests/fixtures/ci-setup/)
 
-- T1 must: success path (fixture tarball, `.sig` by a pinned test key, fixture
-  installer). Installer runs once with `GUIX_BINARY_FILE_NAME` = file equal to
-  the tarball; log shows `guix pull --channels=<repo>/ci/channels.lock
-  --profile=<under RUNNER_TEMP>` without `--disable-authentication`;
-  `<profile>/bin` appended to `$GITHUB_PATH`; exit 0.
-- T2 should: installer stdin gets empty answers (`yes ''`).
-- T3 must: tarball SHA-256 mismatch: nonzero, stderr names tarball and
-  mismatch, installer marker absent, no `guix pull`.
-- T4 must: installer SHA-256 mismatch: nonzero, installer never executed, no
-  pull.
-- T5 must: good signature by an unpinned key: nonzero, error says signer not
-  pinned, installer not run.
-- T6 must: SHA matches but `.sig` covers other bytes: nonzero, installer not run.
-- T7 should: pinned primary key signing with a subkey is accepted (match on
-  VALIDSIG primary-key fingerprint field).
-- T8 must: missing `.sig` (file:// 404): nonzero naming the URL, installer not run.
-- T9 should: curl timeout (exit 28) on tarball: nonzero naming the URL.
-- T10 must: every curl call carries `--max-time` or `-m`.
-- T11 should: lock without installer SHA-256 fails before any download, naming
-  the key.
-- T12 should: `guix pull` failure makes setup exit nonzero.
-- T13 should: setup runs `guix describe` with the pulled profile.
+T1 to T13, T15, T15b and T15c are retired: they tested the installer, tarball,
+signature and release keys, which the image replaced (Revision 4).
+
 - T14 must: real `ci/channels.lock`: exactly one `(channel`, named `guix`,
   40-hex commit, introduction equal to Guix's official one (values from local
   `guix describe -f channels`: commit 9edb3f66fd807b096b48283debdcddccfea34bad,
   fingerprint "BBB0 2DDF 2CEA F6A8 0D1D  E643 A2A0 6DF2 A33A 54FA"); not under
   `channel/`.
-- T15 must: real `ci/guix-install.lock`: all keys; tarball name
-  `guix-binary-<ver>.x86_64-linux.tar.xz`; two 64-hex SHA-256; 40-hex installer
-  commit; no installer URL key (revision 2); exactly three distinct
-  40-hex fingerprints.
-- T15b must: real `ci/guix-release-keys.asc` holds exactly the three pinned
-  fingerprints (gpg --show-keys in a private GNUPGHOME).
-- T16 should: a run leaves a repo copy unchanged (`tree_checksum`); downloads
-  under RUNNER_TEMP/TMPDIR.
+- T16 should: a run leaves a repo copy unchanged (`tree_checksum`).
 
 ## S2 Authentication (tests/unit/authenticate-channel.bats, tests/integration/channel-auth.bats)
 
@@ -205,8 +183,8 @@ heavy commands. Reuse `tests/helpers/common.bash` (`common_setup`,
 
 ## Deliberately untested
 
-Exact timeout values; real downloads, hashes, guix weather, real pull and
-installer (tasks 1.2, 1.3, 7.1); GitHub-side behavior (fork tokens, required
+Exact timeout values; real docker pull, guix pull, pack, publish and guix
+weather (tasks 1.2, 1.3, 7.1); GitHub-side behavior (fork tokens, required
 checks, merge buttons, cron firing); same Guix on two days (static pins plus
 one recorded `guix describe`); real gh search semantics; hardening beyond the
 spec; bare grep inside workflow `run:` blocks; one-commit-per-pin process rule;
@@ -216,43 +194,77 @@ doc content beyond ASCII; single README parser (reviewer reads the code).
 
 | Slice | Ids | Owns |
 |---|---|---|
-| S1 | T1-T16 | `ci/setup-guix.sh`, `ci/guix-install.lock`, `ci/channels.lock`, `ci/guix-release-keys.asc`, `tests/unit/ci-setup.bats`, `tests/fixtures/ci-setup/**` |
+| S1 | T14, T16, T81-T84, T100-T112 | `ci/setup-guix.sh`, `ci/image.lock`, `ci/channels.lock`, `tests/unit/ci-setup.bats`, `tests/fixtures/ci-setup/**`, `tests/unit/lint.bats` |
 | S2 | T17-T23 | `scripts/authenticate-channel.sh`, `tests/unit/authenticate-channel.bats`, `tests/integration/channel-auth.bats` |
 | S3 | T24-T46 | `scripts/kernel-watch.sh`, `tests/stubs/gh`, `tests/unit/kernel-watch.bats`, `tests/fixtures/kernel-watch/**` |
 | S4 | T47-T75 | `manifest.scm`, `.github/workflows/*.yml`, `tests/unit/workflows.bats`, `tests/unit/verify-ci.bats`, `tests/fixtures/workflows/**` |
+| S5 | T115-T119 | `ci/build-image.sh`, `ci/image-manifest.scm`, `tests/unit/build-image.bats`, `tests/fixtures/build-image/**` |
 | SJ | T76-T78 | `tests/unit/ci-wiring.bats`, `tests/unit/lint.bats` |
 
 ## Resolved questions
 
 1. YAML is read with `yq` (mikefarah), added to `manifest.scm`.
-2. Release public keys are committed as `ci/guix-release-keys.asc`.
+2. (Superseded by Revision 4: there are no vendored release keys.)
 3. The spike build step has its own timeout below the job's (T73 is must).
 4. Any issue with the same title, open or closed, suppresses a new one.
 
-## Revision 2 (vendored installer, maintainer decision)
+## Revision 2 (vendored installer)
 
-- T4 must: the vendored installer's SHA-256 differs from the pin: nonzero,
-  installer never executed, no pull.
-- T10 must: curl is called only for the tarball and its `.sig` (two calls on
-  success), each with `--max-time`; nothing is fetched from codeberg.org.
-- T15c must: real `ci/vendor/guix-install.sh` exists and its SHA-256 equals
-  `GUIX_INSTALLER_SHA256` in the real lock; its `GPG_SIGNING_KEYS`
-  fingerprints equal the lock's three fingerprints.
-- T77 excludes `ci/vendor/` from shellcheck and the bare-grep check (upstream
-  file, kept byte-identical), but not from the ASCII check if it is ASCII;
-  otherwise it is excluded and the exclusion is named in the test.
+Superseded by Revision 4: its cases (T4, T10, T15c) are retired and T77 has no
+`ci/vendor/` exclusion.
 
 ## Revision 3 (CA settings for later steps)
 
-Unit, in `tests/unit/ci-setup.bats` (slice S1). `ci/setup-guix.sh` also reads
-`GITHUB_ENV` and `CI_GUIX_CERT_DIR` (default `/etc/ssl/certs`).
+Unit, in `tests/unit/ci-setup.bats` (slice S1).
 
 - T81 must: a successful run adds exactly `SSL_CERT_DIR=<dir>`,
   `SSL_CERT_FILE=<dir>/ca-certificates.crt` and
   `GIT_SSL_CAINFO=<dir>/ca-certificates.crt` to `$GITHUB_ENV` and keeps its
   existing content.
 - T82 must: unset `GITHUB_ENV`: nonzero, stderr says it is not set, stops
-  before any download (no curl call, installer not run, no pull).
+  before any download (no docker call).
 - T83 must: missing `ca-certificates.crt`: nonzero naming the file, stops
   before any download, `$GITHUB_ENV` unchanged.
 - T84 must: empty `ca-certificates.crt`: same as T83.
+
+## Revision 4 (Guix from a prebuilt image)
+
+Numbers T85 to T98 were used by dropped drafts and are unused.
+
+S1, `tests/unit/ci-setup.bats`:
+
+- T100: success pulls exactly the lock's reference once, no sleep; the profile
+  `bin` is in `$GITHUB_PATH` once; container and image are removed.
+- T101: lock missing, empty, tag-only or with a short digest: fails naming the
+  lock, no docker call.
+- T102: two failed pulls then success: exit 0, three pulls, delays of 15-30 s
+  and 30-45 s, each exit status on stderr.
+- T103: all pulls fail: exactly three, the final message says so, nothing
+  extracted, `$GITHUB_PATH` and `$GITHUB_ENV` unchanged.
+- T104: the first pull hangs (`CI_GUIX_PULL_TIMEOUT=1`): stopped and retried.
+- T105: the image's Guix commit differs from `ci/channels.lock`: fails naming
+  both commits, `$GITHUB_PATH` and `$GITHUB_ENV` unchanged.
+- T106: `docker export` fails midway: nonzero, daemon not started.
+- T107: the image also holds `etc/` and `home/`: only `gnu`, `var/guix` and
+  `guix-ci` are extracted (nested `etc` directories inside `gnu` are kept).
+- T108: the daemon gets `--build-users-group=guixbuild` and both substitute
+  URLs, never `--disable-chroot`; keys are authorized before it starts.
+- T109: the socket never appears: fails after bounded polls with a clear
+  message.
+- T110: `~/.config/guix/current` links to the profile; the checkout is in
+  `~/.cache/guix/checkouts-v2`, writable by the user.
+- T111: the real `ci/image.lock` is one digest reference.
+- T112: the installed checkouts have a current modification time although the
+  image's have a 1970 one, so Guix does not expire them.
+
+S5, `tests/unit/build-image.bats`:
+
+- T115: success: `guix pull` uses `ci/channels.lock` without
+  `--disable-authentication`; the digest in the last line matches the OCI index.
+- T116: never publishes: no `docker://` destination, push or login in any
+  logged command.
+- T117: no personal data: the stub clone has reflogs and config with a fake name
+  and email; neither string is in any packed file, and there is no `.git/logs`.
+- T118: `guix pull`, `guix pack` or clone fails (three sub-cases): nonzero, no
+  digest printed, no finished image left.
+- T119: the checkout `HEAD` is not the pinned commit: fails.

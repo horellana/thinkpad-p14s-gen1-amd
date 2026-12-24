@@ -15,8 +15,8 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
 - `scripts/`: `update-linux.sh`, `regenerate-defconfig.sh`, `smoke-check.sh`,
   `verify.sh` (with `stages/`), `vm/` (level A and B VM tests),
   `firmware-allowlist.txt`.
-- `ci/` (Guix pins and setup for GitHub Actions: `channels.lock`,
-  `guix-install.lock`, `guix-release-keys.asc`, `setup-guix.sh`) and
+- `ci/` (Guix pins and scripts for GitHub Actions: `channels.lock`,
+  `image.lock`, `setup-guix.sh`, `build-image.sh`, `image-manifest.scm`) and
   `.github/workflows/` (`ci.yml`, `kernel-watch.yml`, `build-spike.yml`). Not
   under `channel/`: `guix pull` of this channel compiles every `.scm` there.
 - `keys/` (kernel.org keyring; `keys/signatures/` holds the verified
@@ -137,16 +137,18 @@ Details and maintainer settings: `docs/ci.md`.
 - `build-spike.yml` (manual only): tries the full-LTO build on a hosted runner
   and records timings; never gates anything. Numbers go to
   `docs/results/ci-build-spike.md` in a signed commit.
-- `ci/channels.lock` pins Guix for every CI job (`guix pull` into a job-local
-  profile). Bump it only in its own commit, with its own CI run, like the LLVM
-  pin; `guix weather` must show substitutes for `clang-23`, `lld-23` and
-  `llvm-23` at the new commit. `ci/guix-install.lock` and
-  `ci/guix-release-keys.asc` pin the Guix installer (tarball, installer
-  script, release keys); `ci/setup-guix.sh` verifies them.
+- `ci/channels.lock` pins Guix for every CI job, and `ci/image.lock` pins by
+  digest the public Docker image that `ci/setup-guix.sh` installs that Guix
+  from. Bump them together in their own commit, with its own CI run, like the
+  LLVM pin: change `channels.lock`, run `ci/build-image.sh`, publish (the
+  maintainer; CI has no registry credentials), update `image.lock`.
+  `guix weather` must show substitutes for `clang-23`, `lld-23` and `llvm-23`
+  at the new commit. See `docs/ci.md`.
 - Actions are pinned to full commit SHAs; `tests/unit/workflows.bats` enforces
   that, least-privilege `permissions`, `timeout-minutes`, no
   `pull_request_target`, no secrets, and a clean `actionlint`.
 - CI tests: `tests/unit/workflows.bats`, `ci-setup.bats`,
+  `build-image.bats`,
   `authenticate-channel.bats`, `kernel-watch.bats`, `verify-ci.bats`
   (fixtures under `tests/fixtures/`).
 
