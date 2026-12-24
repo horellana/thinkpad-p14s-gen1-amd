@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
-# Installs the pinned Guix binary release and pulls the pinned channels.
+# Installs Guix on a runner from a prebuilt image and starts its daemon.
+# The image holds the Guix of ci/channels.lock, so a job neither depends on the
+# Guix download servers nor runs "guix pull" (see docs/ci.md).
 #
-# Reads ci/guix-install.lock (KEY=value lines) and ci/guix-release-keys.asc.
-# Downloads the binary tarball and its signature from $CI_GUIX_MIRROR
-# (default https://ftp.gnu.org/gnu/guix), checks the SHA-256 sums of the
-# tarball and of the vendored installer ci/vendor/guix-install.sh and the
-# tarball signature (the signing key must be one of the three pinned
-# fingerprints), runs the installer with the tarball, then runs "guix pull"
-# with ci/channels.lock into a profile under $RUNNER_TEMP and puts that profile
-# first on $GITHUB_PATH. It also appends SSL_CERT_DIR, SSL_CERT_FILE and
-# GIT_SSL_CAINFO to $GITHUB_ENV, pointing at the host CA certificates in
-# $CI_GUIX_CERT_DIR (default /etc/ssl/certs): without such
-# variables the pulled Guix's own git may find no CA certificates and fail to
-# clone guix.git in later steps (see docs/ci.md).
+# Pulls the image named by digest in ci/image.lock (at most 3 attempts),
+# extracts its store, Guix database and checkout cache, creates the build users,
+# authorizes the substitute keys, starts guix-daemon and checks that the image's
+# Guix is at the commit of ci/channels.lock. It links that Guix to
+# ~/.config/guix/current and, last, puts it on $GITHUB_PATH and appends
+# SSL_CERT_DIR, SSL_CERT_FILE and GIT_SSL_CAINFO to $GITHUB_ENV, pointing at the
+# host CA certificates in $CI_GUIX_CERT_DIR (default /etc/ssl/certs): without
+# such variables Guix's own git may find no CA certificates.
 #
-# Environment: CI_GUIX_LOCK, CI_GUIX_KEYS, CI_GUIX_INSTALLER, CI_GUIX_MIRROR,
-# CI_GUIX_CERT_DIR, RUNNER_TEMP (or TMPDIR), GITHUB_PATH, GITHUB_ENV. Nothing is
-# written into the repository.
+# Environment: CI_GUIX_IMAGE_LOCK, CI_GUIX_ROOT (default /; where the image is
+# extracted), CI_GUIX_PULL_TIMEOUT (seconds per pull, default 300),
+# CI_GUIX_CERT_DIR, GITHUB_PATH, GITHUB_ENV. Nothing is written into the
+# repository.
 set -euo pipefail
 
 die() {
@@ -25,100 +24,82 @@ die() {
 }
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-lock=${CI_GUIX_LOCK:-$repo/ci/guix-install.lock}
-keys=${CI_GUIX_KEYS:-$repo/ci/guix-release-keys.asc}
-installer=${CI_GUIX_INSTALLER:-$repo/ci/vendor/guix-install.sh}
+lock=${CI_GUIX_IMAGE_LOCK:-$repo/ci/image.lock}
 channels=$repo/ci/channels.lock
-mirror=${CI_GUIX_MIRROR:-https://ftp.gnu.org/gnu/guix}
-mirror=${mirror%/}
+root=${CI_GUIX_ROOT:-/}
+root=${root%/}
+pull_timeout=${CI_GUIX_PULL_TIMEOUT:-300}
 cert_dir=${CI_GUIX_CERT_DIR:-/etc/ssl/certs}
 cert_bundle=$cert_dir/ca-certificates.crt
 
-[[ -f "$lock" ]] || die "missing lock file $lock"
-[[ -f "$keys" ]] || die "missing key file $keys"
-[[ -f "$installer" ]] || die "missing installer $installer"
-[[ -f "$channels" ]] || die "missing channels file $channels"
 github_path=${GITHUB_PATH:-}
 [[ -n "$github_path" ]] || die "GITHUB_PATH is not set"
 github_env=${GITHUB_ENV:-}
 [[ -n "$github_env" ]] || die "GITHUB_ENV is not set"
 [[ -s "$cert_bundle" ]] || die "missing or empty CA bundle $cert_bundle"
+[[ -f "$channels" ]] || die "missing channels file $channels"
+[[ -f "$lock" ]] || die "missing image lock $lock"
+image=$(<"$lock")
+[[ "$image" =~ ^docker\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
+  die "$lock is not one docker.io/<name>@sha256:<digest> reference"
+expected=$(sed -nE 's/.*\(commit "([0-9a-f]{40})"\).*/\1/p' "$channels")
+[[ -n "$expected" ]] || die "$channels pins no commit"
 
-# lock_value KEY: value of KEY=value in the lock (surrounding quotes stripped);
-# fails naming the key when it is missing or empty.
-lock_value() {
-  local v
-  v=$(sed -n "s/^$1=//p" "$lock" | head -n 1)
-  v=${v#\"}
-  v=${v%\"}
-  [[ -n "$v" ]] || die "$lock has no $1"
-  printf '%s\n' "$v"
-}
-
-tarball=$(lock_value GUIX_TARBALL)
-tarball_sha256=$(lock_value GUIX_TARBALL_SHA256)
-installer_sha256=$(lock_value GUIX_INSTALLER_SHA256)
-lock_value GUIX_INSTALLER_COMMIT >/dev/null
-pinned=()
-for n in 1 2 3; do
-  pinned+=("$(lock_value "GUIX_KEY_FINGERPRINT_$n" | tr '[:lower:]' '[:upper:]')")
+for attempt in 1 2 3; do
+  status=0
+  timeout -k 30 "$pull_timeout" docker pull -q "$image" || status=$?
+  ((status != 0)) || break
+  echo "setup-guix: docker pull attempt $attempt exited with status $status" >&2
+  ((attempt < 3)) || die "cannot pull $image after 3 attempts"
+  sleep $((15 * 2 ** (attempt - 1) + RANDOM % 16))
 done
 
-base=${RUNNER_TEMP:-${TMPDIR:-/tmp}}
-work=$(mktemp -d "$base/guix-setup.XXXXXX")
-export GNUPGHOME="$work/gnupg"
-mkdir -m 700 "$GNUPGHOME"
-trap 'gpgconf --kill all >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+# Only these members: the rest of the image must not overwrite the host's files.
+# No --exclude, whose patterns would also match directories inside the store.
+container=$(docker create "$image" /none)
+docker export "$container" | sudo tar -x -p -C "${root:-/}" gnu var/guix guix-ci
+docker rm "$container" >/dev/null
+docker rmi "$image" >/dev/null
 
-# fetch URL FILE: timed download; errors name the URL.
-fetch() {
-  curl --fail --silent --show-error --location --max-time 600 \
-    --output "$2" "$1" || die "download failed: $1"
-}
-
-# check_sha256 FILE EXPECTED NAME
-check_sha256() {
-  local got
-  got=$(sha256sum "$1")
-  got=${got%% *}
-  [[ "$got" == "${2,,}" ]] ||
-    die "SHA-256 mismatch for $3: expected $2, got $got"
-}
-
-check_sha256 "$installer" "$installer_sha256" "$installer"
-
-fetch "$mirror/$tarball" "$work/$tarball"
-fetch "$mirror/$tarball.sig" "$work/$tarball.sig"
-
-check_sha256 "$work/$tarball" "$tarball_sha256" "$tarball"
-
-gpg --batch --quiet --import "$keys" 2>/dev/null || die "cannot import $keys"
-status=$(gpg --batch --status-fd 1 --verify "$work/$tarball.sig" "$work/$tarball" 2>/dev/null || true)
-validsig=$(printf '%s\n' "$status" | command grep '^\[GNUPG:\] VALIDSIG ' | head -n 1 || true)
-if [[ -z "$validsig" ]]; then
-  # A key missing from the pinned key file is the unpinned case.
-  nokey=$(printf '%s\n' "$status" | command grep '^\[GNUPG:\] NO_PUBKEY ' | head -n 1 || true)
-  [[ -z "$nokey" ]] || die "signing key ${nokey##* } of $tarball is not pinned"
-  die "no valid signature for $tarball"
+sudo groupadd --system guixbuild
+groups=guixbuild
+if getent group kvm >/dev/null 2>&1; then
+  groups+=,kvm
 fi
-read -ra fields <<<"$validsig"
-primary=${fields[11]:-}
-ok=0
-for f in "${pinned[@]}"; do
-  [[ "$primary" == "$f" ]] && ok=1
+nologin=$(command -v nologin)
+for i in $(seq -w 1 10); do
+  sudo useradd --system -g guixbuild -G "$groups" -d /var/empty -s "$nologin" \
+    -c "Guix build user $i" "guixbuilder$i"
 done
-((ok)) || die "signing key ${primary:-unknown} of $tarball is not pinned"
+sudo chgrp guixbuild "$root/gnu/store"
+sudo chmod 1775 "$root/gnu/store"
 
-# The installer asks three questions; answer them with the defaults.
-# "yes" gets SIGPIPE when the installer stops reading.
-export GUIX_BINARY_FILE_NAME="$work/$tarball"
-yes '' | sudo -E bash "$installer" || [[ "${PIPESTATUS[1]}" -eq 0 ]] ||
-  die "the Guix installer failed"
+profile=$root/var/guix/profiles/per-user/root/guix-profile
+for server in bordeaux ci; do
+  key=$(<"$profile/share/guix/$server.guix.gnu.org.pub")
+  sudo "$profile/bin/guix" archive --authorize <<<"$key"
+done
+sudo systemd-run --unit=guix-daemon --setenv=GUIX_LOCPATH= \
+  "$profile/bin/guix-daemon" --build-users-group=guixbuild \
+  --substitute-urls="https://bordeaux.guix.gnu.org https://ci.guix.gnu.org"
 
-profile=$base/guix-profile/guix
-mkdir -p "$(dirname "$profile")"
-guix pull --channels="$channels" --profile="$profile"
-guix describe --profile="$profile"
+socket=$root/var/guix/daemon-socket/socket
+polls=0
+until [[ -e "$socket" ]]; do
+  ((++polls <= 30)) || die "guix-daemon did not create its socket $socket"
+  sleep 1
+done
+
+mkdir -p "$HOME/.cache/guix" "$HOME/.config/guix"
+sudo mv -T "$root/guix-ci/cache/guix/checkouts-v2" "$HOME/.cache/guix/checkouts-v2"
+sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/guix"
+ln -sfn "$profile" "$HOME/.config/guix/current"
+
+described=$("$profile/bin/guix" describe --profile="$profile" -f json)
+actual=$(jq -r '.[] | select(.name == "guix") | .commit' <<<"$described")
+[[ "$actual" == "$expected" ]] ||
+  die "the image holds Guix ${actual:-unknown}, but $channels pins $expected"
+
 echo "$profile/bin" >>"$github_path"
 {
   echo "SSL_CERT_DIR=$cert_dir"
