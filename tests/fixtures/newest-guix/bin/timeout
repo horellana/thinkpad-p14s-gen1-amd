@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Fixture timeout for tests/unit/newest-guix.bats: exports the requested limit
+# as NG_LIMIT and runs the command under the real timeout ($REAL_TIMEOUT) with a
+# limit of 2 seconds, so that a hanging command can be tested quickly.
+set -euo pipefail
+
+opts=()
+while (($# > 0)); do
+  case $1 in
+    -k | --kill-after) shift 2 ;;
+    -k* | --kill-after=*) shift ;;
+    -s | --signal)
+      opts+=("$1" "$2")
+      shift 2
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      opts+=("$1")
+      shift
+      ;;
+    *) break ;;
+  esac
+done
+export NG_LIMIT=${1:?timeout fixture: no duration}
+shift
+exec "${REAL_TIMEOUT:?}" "${opts[@]}" -k 1 2 "$@"

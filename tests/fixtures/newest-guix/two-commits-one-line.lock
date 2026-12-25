@@ -1,0 +1,1 @@
+(list (channel (name 'guix) (url "https://git.fixture.invalid/guix.git") (commit "1111111111111111111111111111111111111111")) (channel (name 'other) (url "https://git.fixture.invalid/other.git") (commit "2222222222222222222222222222222222222222")))

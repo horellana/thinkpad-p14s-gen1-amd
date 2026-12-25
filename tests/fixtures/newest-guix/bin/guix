@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fixture guix for tests/unit/newest-guix.bats: the "original" guix that the
+# wrapper must run. For each call it records in $NG_GUIX_CALLS the arguments
+# (NUL-separated), the working directory and stdin, prints one line on stdout
+# and one on stderr, and exits $NG_GUIX_EXIT (default 0).
+set -euo pipefail
+
+n=$(find "${NG_GUIX_CALLS:?}" -name '*.argv' | wc -l)
+call=$NG_GUIX_CALLS/$n
+: >"$call.argv"
+if (($# > 0)); then
+  printf '%s\0' "$@" >"$call.argv"
+fi
+pwd -P >"$call.pwd"
+cat >"$call.stdin"
+echo "guix fixture stdout"
+echo "guix fixture stderr" >&2
+exit "${NG_GUIX_EXIT:-0}"

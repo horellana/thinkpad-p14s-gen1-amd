@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Fixture git for tests/unit/newest-guix.bats. Records each call as a file of
+# NUL-separated arguments in $NG_GIT_CALLS, together with the time limit it ran
+# under (see bin/timeout). Only ls-remote answers:
+#   NG_ANSWER       file printed on stdout
+#   NG_GIT_STDERR   text printed on stderr
+#   NG_GIT_EXIT     exit status (default 0)
+#   NG_GIT_HANG=1   after printing, do not return
+# Every other subcommand fails.
+set -euo pipefail
+
+n=$(find "${NG_GIT_CALLS:?}" -name '*.argv' | wc -l)
+call=$NG_GIT_CALLS/$n
+printf '%s\0' "$@" >"$call.argv"
+printf '%s' "${NG_LIMIT:-}" >"$call.limit"
+
+while (($# > 0)); do
+  case $1 in
+    -c | -C) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+
+if [[ "${1:-}" != ls-remote ]]; then
+  echo "git fixture: unexpected subcommand '${1:-}'" >&2
+  exit 97
+fi
+
+if [[ -n "${NG_GIT_STDERR:-}" ]]; then
+  printf '%s\n' "$NG_GIT_STDERR" >&2
+fi
+if [[ -n "${NG_ANSWER:-}" ]]; then
+  cat "$NG_ANSWER"
+fi
+if [[ "${NG_GIT_HANG:-}" == 1 ]]; then
+  # bats waits for fd 3 to close; a survivor must not hold it.
+  exec sleep 60 3>&-
+fi
+exit "${NG_GIT_EXIT:-0}"
