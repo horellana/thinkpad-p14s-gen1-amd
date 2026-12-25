@@ -1,0 +1,10 @@
+# Options that a new kernel series may lose without stopping the update, one
+# CONFIG_X per line (design D4 of publish-kernel-updates-automatically).
+
+# 7.4 replaced the C Binder driver with one that needs Rust.  It serves Android
+# containers such as Waydroid, which the maintainer does not use.
+CONFIG_ANDROID_BINDER_IPC
+CONFIG_ANDROID_BINDERFS
+
+# A bus of industrial computers, which this laptop does not have.
+CONFIG_VME_BUS

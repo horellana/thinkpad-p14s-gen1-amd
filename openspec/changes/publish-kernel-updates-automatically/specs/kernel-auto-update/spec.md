@@ -48,8 +48,8 @@ release candidates or move to an older series.
 
 ### Requirement: A series that would lose an option stops
 
-CI SHALL NOT move to a series in which an option that the repository's kernel
-configuration enables is missing or disabled, unless the repository lists that option
+CI SHALL NOT move to a series in which an option that the repository's defconfig
+sets to `y` or `m` is missing or disabled, unless the repository lists that option
 as one that may be lost.
 
 #### Scenario: Option disappears
