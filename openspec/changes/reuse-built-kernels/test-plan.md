@@ -190,6 +190,13 @@ New files: `tests/integration/kernel-publication-chain.bats` and `tests/unit/wor
 
 **Check on a runner**
 
+Added after the final review, unit tests of the workflow and of `report`:
+
+| ID | Case |
+|---|---|
+| CI-T278 | The report step also runs after a failed step, but not without the kernel's store path |
+| CI-T279 | A run whose compilation failed does not report the kernel as compiled |
+
 | Fact | When |
 |---|---|
 | The daemon downloads from the live site once the key is authorized. Not testable here without changing `/etc/guix` | reuse's own pull request (T230): its kernel is already published |

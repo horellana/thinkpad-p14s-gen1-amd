@@ -56,7 +56,7 @@ steps_of_table() {
 @test "CI-T219 each step of the build job runs under the planned condition" {
   steps_of_table
   local i stored_it
-  for i in "$PUBLISHED" "$VERIFY" "$EXPORT" "$REPORT"; do
+  for i in "$PUBLISHED" "$VERIFY" "$EXPORT"; do
     [[ -z "$(rk_condition "$KBUILD" "$i")" ]]
   done
   [[ "$(rk_condition "$KBUILD" "$CACHE")" == \
@@ -102,6 +102,93 @@ steps_of_table() {
     ($source): "reused",
     "steps.published.outputs.store_path": "/gnu/store/the-kernel"}')"
   [[ "$(cat "$WF_REC/reuse.args")" == $'report\n/gnu/store/the-kernel\nreused' ]]
+}
+
+# report_runs STATUS STORE_PATH: does the report step run when the earlier steps
+# ended as STATUS (success or failure) and the published step gave STORE_PATH?
+# Evaluates its if: as GitHub does: success() is implied without a status check.
+report_runs() {
+  local cond known=0 ok=0 failed=0 output='steps.published.outputs.store_path'
+  [[ -z "$2" ]] || known=1
+  if [[ "$1" == success ]]; then ok=1; else failed=1; fi
+  cond=$(rk_condition "$KBUILD" "$REPORT") || return 2
+  cond=${cond#'${{'}
+  cond=${cond%'}}'}
+  [[ "$cond" =~ (success|failure|always|cancelled)\(\) ]] ||
+    cond="success() && (${cond:-always()})"
+  cond=${cond//"$output != ''"/$known}
+  cond=${cond//"$output == ''"/$((1 - known))}
+  cond=${cond//"$output"/$known}
+  cond=${cond//'success()'/$ok}
+  cond=${cond//'failure()'/$failed}
+  cond=${cond//'always()'/1}
+  cond=${cond//'cancelled()'/0}
+  [[ "$cond" =~ ^[01\ \!\&\|\(\)]+$ ]] || {
+    echo "cannot evaluate the condition of the report step: $cond" >&2
+    return 2
+  }
+  ((cond))
+}
+
+@test "CI-T278 the report runs after a failed step too, but not without the kernel's store path" {
+  steps_of_table
+  local row status path want got
+  for row in success:/gnu/store/k:0 failure:/gnu/store/k:0 failure::1; do
+    IFS=: read -r status path want <<<"$row"
+    got=0
+    report_runs "$status" "$path" || got=$?
+    echo "earlier steps: $status, store path: '$path', step skipped: $got, want $want"
+    [[ "$got" -eq "$want" ]]
+  done
+}
+
+# report_line STATUS SOURCE: run the report step with the real script, after a
+# build that ended as STATUS, and print the line it adds to the summary.
+report_line() {
+  local values id
+  id=$(wf_jq "$KBUILD" --argjson i "$VERIFY" '.jobs.build.steps[$i].id // ""')
+  values=$(jq -n --arg status "$1" --arg source "$2" --arg id "$id" '{
+    "steps.stored.outputs.source || steps.published.outputs.source": $source,
+    "steps.published.outputs.store_path": "/gnu/store/the-kernel",
+    "job.status": $status}
+    + if $id == "" then {} else
+      {("steps.\($id).outcome"): $status, ("steps.\($id).conclusion"): $status}
+      end')
+  rm -f "$TEST_ROOT/summary"
+  GITHUB_STEP_SUMMARY="$TEST_ROOT/summary" rk_exec_step "$KBUILD" "$REPORT" "$values" >&2 ||
+    return 1
+  [[ "$(wc -l <"$TEST_ROOT/summary")" -eq 1 ]] || return 1
+  cat "$TEST_ROOT/summary"
+}
+
+@test "CI-T279 a run whose build failed does not report its kernel as compiled" {
+  steps_of_table
+  wf_sandbox
+  cp "$REPO_ROOT/scripts/reuse-kernel.sh" "$WF_WS/scripts/"
+  local line passed status
+
+  passed=$(report_line success compiled)
+  echo "passed: $passed"
+  [[ "$passed" == *"/gnu/store/the-kernel"*": compiled" ]]
+
+  # A kernel that was obtained stays obtained, whatever failed afterwards.
+  line=$(report_line failure downloaded)
+  echo "failed, downloaded: $line"
+  [[ "$line" == *"/gnu/store/the-kernel"*"downloaded from the site"* ]]
+  line=$(report_line failure reused)
+  echo "failed, reused: $line"
+  [[ "$line" == *"/gnu/store/the-kernel"*"reused from an earlier run"* ]]
+
+  # Nothing was obtained and the build failed: the line says that it failed.
+  line=$(report_line failure compiled)
+  echo "failed, nothing obtained: $line"
+  [[ "$line" == *"/gnu/store/the-kernel"* && "${line,,}" == *fail* ]]
+  [[ "$line" != *": compiled" && "$line" != *"downloaded from"* && "$line" != *"reused from"* ]]
+
+  # A source left empty by a failed step is no reason for the report to fail.
+  for status in success failure; do
+    report_line "$status" ""
+  done
 }
 
 @test "CI-T220 only the build job of kernel-build.yml uses the cache, to restore and save, on pull requests" {

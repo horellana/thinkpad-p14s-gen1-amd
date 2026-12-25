@@ -263,6 +263,116 @@ assert_falls_to_build() {
   assert_built_once
 }
 
+# pull_request_lines: the lines of stderr that name the pull request and that a run
+# with no pull request run at all does not print. Wording is free.
+pull_request_lines() { command grep -iE 'pull[- ]request' <<<"$stderr" || true; }
+
+# assert_build_decides BASELINE: the own build confirmed, and stderr says
+# something about the pull request beyond the BASELINE lines.
+assert_build_decides() {
+  ck_assert_confirmed "$H1" build
+  assert_built_once
+  command grep -qvxF -f <(printf '%s\n' "$1") <(pull_request_lines) || {
+    echo "stderr does not say why the pull request does not confirm" >&2
+    return 1
+  }
+}
+
+# without_runs: the pull request's lines when there is no run to read.
+without_runs() {
+  ck_reset
+  confirm >/dev/null
+  ck_assert_confirmed "$H1" build >&2
+  pull_request_lines
+}
+
+# unreadable KIND ID: make run ID's artifact one that cannot be read.
+unreadable() {
+  case $1 in
+    expired) rm -rf "${CK_GH:?}/artifacts/$2" ;;
+    no-description) rm "$CK_GH/artifacts/$2/kernel.json" ;;
+    bad-description) echo 'not json' >"$CK_GH/artifacts/$2/kernel.json" ;;
+    other-path-equal) ck_artifact "$2" "$(ss_store_path a)" "$H1" ;;
+    other-path-different) ck_artifact "$2" "$(ss_store_path a)" "$H2" ;;
+  esac
+}
+
+@test "CI-T268 one run that cannot be read keeps an equal one from confirming: the build decides" {
+  local baseline kind bad good
+  baseline=$(without_runs)
+  for kind in expired no-description bad-description other-path-equal \
+    other-path-different; do
+    for bad in 101 102; do
+      good=$((203 - bad))
+      echo "run $bad is $kind, run $good is equal"
+      ck_reset
+      ck_runs 101 102
+      ck_artifact 101 "$P" "$H1"
+      ck_artifact 102 "$P" "$H1"
+      unreadable "$kind" "$bad"
+      confirm
+      assert_build_decides "$baseline"
+      # The other run is still looked at: it could have differed.
+      [[ "$(ck_downloads "$good")" -eq 1 ]]
+
+      echo "run $bad is $kind, run $good differs"
+      ck_artifact "$good" "$P" "$H2"
+      rm -f "$CK_BUILD_ARGS"
+      : >"$STUB_LOG"
+      confirm
+      assert_differs 'pull[- ]request'
+      assert_no_build
+    done
+  done
+}
+
+@test "CI-T269 a run that cannot be downloaded is named as the reason for building" {
+  local baseline kind
+  baseline=$(without_runs)
+  export CK_TIMEOUT_CAP=3
+  for kind in expired fails hangs; do
+    echo "download: $kind"
+    ck_reset
+    pull_request "$H1"
+    case $kind in
+      expired) unreadable expired 101 ;;
+      fails) export CK_GH_DOWNLOAD_STATUS=1 ;;
+      hangs) export CK_GH_HANG=download ;;
+    esac
+    confirm
+    assert_build_decides "$baseline"
+  done
+}
+
+@test "CI-T277 more than five listed runs never confirm, though a difference in the first five blocks" {
+  local baseline id
+  baseline=$(without_runs)
+  ck_reset
+  ck_runs 101 102 103 104 105 106
+  for id in 101 102 103 104 105 106; do ck_artifact "$id" "$P" "$H1"; done
+  confirm
+  assert_build_decides "$baseline"
+  [[ "$(ck_downloads)" -eq 5 ]]
+
+  echo "the fifth of six differs"
+  ck_artifact 105 "$P" "$H2"
+  rm -f "$CK_BUILD_ARGS"
+  : >"$STUB_LOG"
+  confirm
+  assert_differs 'pull[- ]request'
+  assert_no_build
+
+  echo "five runs, and a sixth entry that is not a pull request run"
+  ck_reset
+  ck_runs 101 102 103 104 105 106
+  for id in 101 102 103 104 105; do ck_artifact "$id" "$P" "$H1"; done
+  jq '.workflow_runs[5].event = "push"' "$CK_GH/runs.json" >"$TEST_ROOT/runs"
+  cp "$TEST_ROOT/runs" "$CK_GH/runs.json"
+  build_gives "$H2"
+  confirm
+  ck_assert_confirmed "$H1" pull-request
+}
+
 @test "CI-T246 a failed or timed out API call leads to the build, whatever it printed" {
   local status
   for status in 1 124; do
