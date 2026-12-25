@@ -3,4 +3,7 @@
 (authorizations
  (version 0)
  (("8D21 3830 A8C5 37BD 9C68  3D31 DDD6 A68B 1976 7006"
-   (name "hector"))))
+   (name "hector"))
+  ;; Signs automatic kernel updates: see docs/kernel-updates.md.
+  ("6649 3A51 DC07 E44D A113  59B7 D005 B7D9 5B7A D17D"
+   (name "kernel-update-bot"))))
