@@ -4,9 +4,10 @@
 # patch is applied to HEAD in a temporary index and the resulting tree is
 # judged, never the patch text.  Allowed: the version and hash lines of
 # linux.scm, the new keys/signatures/linux-VERSION.tar.sign and, when x.y
-# changes, the defconfig; all as regular 100644 files.  Prints "tree <id>",
-# the tree that was checked.  Exits 1 on refusal and 2 on usage.  The working
-# tree, the index and the refs are left alone.
+# changes, the defconfig; all as regular 100644 files.  A line that the
+# defconfig gains may only set y, m or a number, or unset an option.  Prints
+# "tree <id>", the tree that was checked.  Exits 1 on refusal and 2 on usage.
+# The working tree, the index and the refs are left alone.
 set -euo pipefail
 export LC_ALL=C
 
@@ -99,9 +100,13 @@ cmp -s "$tmp/expected.scm" "$tmp/new.scm" ||
 if ((seen_defconfig)); then
   g cat-file blob "$tree:$defconfig" >"$tmp/defconfig" || die "cannot read the new $defconfig"
   [[ -s "$tmp/defconfig" ]] || die "$defconfig is empty"
-  if command grep -avE '^(CONFIG_[A-Za-z0-9_]+=[[:print:]]*|# CONFIG_[A-Za-z0-9_]+ is not set)$' \
-    "$tmp/defconfig" >/dev/null; then
-    die "$defconfig has a line that is not an option"
+  # A new text value could add a kernel command line or a file to build in.
+  g cat-file blob "HEAD:$defconfig" >"$tmp/old.defconfig" || die "no $defconfig in HEAD"
+  command grep -axvF -f "$tmp/old.defconfig" "$tmp/defconfig" >"$tmp/added" || (($? == 1)) ||
+    die "cannot compare $defconfig with HEAD's"
+  if command grep -avE '^(CONFIG_[A-Za-z0-9_]+=(y|m|[0-9]+|0x[0-9a-fA-F]+)|# CONFIG_[A-Za-z0-9_]+ is not set)$' \
+    "$tmp/added" >/dev/null; then
+    die "$defconfig gains a line that is not y, m, a number or unset"
   fi
 fi
 

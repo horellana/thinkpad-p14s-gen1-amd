@@ -17,6 +17,7 @@ on:
       - scripts/export-kernel.sh
       - scripts/make-substitute-site.sh
       - scripts/confirm-kernel.sh
+      - scripts/wait-for-artifact.sh
       - .github/workflows/kernel-build.yml
   push:
     branches: [master]
@@ -35,6 +36,7 @@ on:
       - scripts/export-kernel.sh
       - scripts/make-substitute-site.sh
       - scripts/confirm-kernel.sh
+      - scripts/wait-for-artifact.sh
       - .github/workflows/kernel-build.yml
   workflow_dispatch:
 permissions:
@@ -106,6 +108,7 @@ jobs:
       - name: Upload the kernel
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: kernel
           path: ${{ runner.temp }}/kernel
           retention-days: 14
@@ -114,6 +117,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: verify-kernel-build
           path: ${{ runner.temp }}/verify-results
           if-no-files-found: warn
@@ -193,5 +197,9 @@ jobs:
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ${{ runner.temp }}/site
+      - name: Wait for the uploaded site to be listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/wait-for-artifact.sh github-pages
       - name: Deploy the site
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

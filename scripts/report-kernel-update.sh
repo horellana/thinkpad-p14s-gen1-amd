@@ -5,6 +5,8 @@
 # Tells the maintainer through GitHub issues (gh, GH_TOKEN) that an automatic
 # kernel update stopped.  "stopped" opens one issue per version, or per series
 # when LOST_FILE (blocked.txt of prepare-kernel-update.sh) lists lost options.
+# The title of an ended or unlisted series has a suffix saying so, so that it is
+# told although an earlier issue is open.
 # "resolved" closes the issues up to VERSION.  "failed" prints the versions with
 # an open issue.  The repository is public, so only issues opened by the workflow
 # count.
@@ -14,6 +16,8 @@ export LC_ALL=C
 bot=app/github-actions
 version_re='^[1-9][0-9]{0,3}\.(0|[1-9][0-9]{0,3})(\.[1-9][0-9]{0,3})?$'
 check_failed_title="linux update check failed"
+# the only suffixes of a version or series title
+suffix_re='( \(packaged series (ended|not listed)\))?'
 
 die() {
   echo "error: $*" >&2
@@ -46,22 +50,29 @@ at_most() {
   done
 }
 
-# title_version TITLE: the version of a "linux V update stopped" title.
+# title_version TITLE: the version of a "linux V update stopped" title, with or
+# without a suffix.
 title_version() {
   local v
-  [[ $1 =~ ^linux\ ([^ ]+)\ update\ stopped$ ]] || return
+  [[ $1 =~ ^linux\ ([^ ]+)\ update\ stopped$suffix_re$ ]] || return
   v=${BASH_REMATCH[1]}
   [[ $v =~ $version_re ]] && echo "$v"
 }
 
 stopped() { # VERSION|- STEP RUN_URL STATUS [LOST_FILE]
   local version=$1 step=$2 url=$3 status=$4 lost=${5:-}
-  local title body note='' options issues
+  local title body note='' suffix='' options issues
   [[ $version == - || $version =~ $version_re ]] || usage
   case "$status" in
     maintained) ;;
-    ended) note="The packaged series is end of life." ;;
-    unlisted) note="The packaged series is not listed in releases.json." ;;
+    ended)
+      note="The packaged series is end of life."
+      suffix=" (packaged series ended)"
+      ;;
+    unlisted)
+      note="The packaged series is not listed in releases.json."
+      suffix=" (packaged series not listed)"
+      ;;
     *) usage ;;
   esac
 
@@ -84,6 +95,7 @@ stopped() { # VERSION|- STEP RUN_URL STATUS [LOST_FILE]
     title="linux series $(cut -d. -f1,2 <<<"$version") update stopped"
     body+=$'\n\n'"The new series would lose these options:"$'\n\n'"$options"
   fi
+  [[ $title == "$check_failed_title" ]] || title+=$suffix
   [[ -z "$note" ]] || body+=$'\n\n'"$note"
   body+=$'\n\n'"Run: $url"
 
@@ -98,7 +110,7 @@ resolved() { # VERSION
   [[ $version =~ $version_re ]] || usage
   issues=$(open_issues) || die "cannot list issues"
   while IFS=$'\t' read -r number title; do
-    if [[ $title =~ ^linux\ series\ ([0-9]{1,4}\.[0-9]{1,4})\ update\ stopped$ ]]; then
+    if [[ $title =~ ^linux\ series\ ([0-9]{1,4}\.[0-9]{1,4})\ update\ stopped$suffix_re$ ]]; then
       at_most "${BASH_REMATCH[1]}" "$(cut -d. -f1,2 <<<"$version")" || continue
     elif found=$(title_version "$title"); then
       at_most "$found" "$version" || continue
