@@ -130,16 +130,17 @@ for VMs, so a default Guix `operating-system` and Guix test VMs build with it.
 
 GitHub Actions runs on pull requests to `master` and on pushes to `master`:
 channel authentication, then the `unit`, `integration` and `slow` stages of
-`scripts/verify.sh`, on a pinned Guix (`ci/channels.lock`). A daily job opens an
-issue when kernel.org publishes a newer stable kernel. The VM tests do not run
-in CI; they stay local (`scripts/verify.sh`).
+`scripts/verify.sh`, on a pinned Guix (`ci/channels.lock`). A push to `master`
+skips those stages if the same commit passed them in its pull request. A daily
+job opens an issue when kernel.org publishes a newer stable kernel. The VM
+tests do not run in CI; they stay local (`scripts/verify.sh`).
 
-Changes that affect the kernel are also built in CI, and from `master` the
-kernel is published as a signed Guix substitute for the maintainer's laptop. You
-do not need it to use
-the channel: without it, Guix compiles the kernel. Authorizing its key would
-trust its holder with any package, not only the kernel; read
-[docs/substitutes.md](docs/substitutes.md) first.
+Changes that affect the kernel are also built and checked in CI, and from
+`master` the kernel is published as a signed Guix substitute for the
+maintainer's laptop. You do not need it to use the channel: without it, Guix
+compiles the kernel. Authorizing its key would trust its holder with any
+package, not only the kernel; read [docs/substitutes.md](docs/substitutes.md)
+first.
 
 Topic branches merge straight into `master`. Merge locally (fast-forward or
 `git merge -S`) and push; do not use GitHub's merge buttons. Their commits are

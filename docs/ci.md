@@ -18,7 +18,8 @@ the substitute signing key in the kernel publish job.
 - `ci.yml`: on pull requests to `master` and pushes to `master`. Jobs:
   `authenticate` first (`scripts/authenticate-channel.sh` on the PR head
   commit, with a local `keyring` branch; not GitHub's unsigned merge ref), then
-  `unit`, `integration` and `slow`, each needing `authenticate`. Each runs
+  `unit`, `integration` and `slow`, each needing `authenticate` and skipped on
+  `master` if the commit already passed them (see "Tests on master"). Each runs
   `scripts/verify.sh --from S --to S` with `VERIFY_RESULTS_DIR` under
   `$RUNNER_TEMP` and uploads the TSV as an artifact. Nothing is committed.
   `integration`, like `authenticate`, checks out with `fetch-depth: 0` and
@@ -36,9 +37,30 @@ the substitute signing key in the kernel publish job.
   (newer series). An issue with the same title, open or closed, suppresses a
   new one, so close an issue to skip that release. It does not run
   `update-linux.sh`; update the kernel locally with that script.
-- `kernel-build.yml`: builds the kernel, and publishes it from `master`. See
-  "Kernel build".
+- `kernel-build.yml`: builds or downloads the kernel and checks it, and
+  publishes it from `master`. See "Kernel build".
 - `build-spike.yml`: manual only. See "Build spike".
+
+### Tests on master
+
+Merges are fast-forward, so the commit that reaches `master` is usually the one
+its pull request tested. On a push, the last step of `authenticate`
+(`scripts/commit-already-tested.sh`) asks GitHub for a successful `ci.yml` run
+of a pull request for that exact commit. If there is one, `unit`, `integration`
+and `slow` are skipped and GitHub shows them as skipped. The step's log gives
+the reason.
+
+`authenticate` always runs. Pull requests skip nothing. Any doubt runs the
+tests: a direct push, a run that failed, was cancelled or is still running, an
+error or timeout of the request, or an unexpected answer. The lookup never fails
+the job. Accepted: the tests do not notice on `master` what changed outside the
+commit since the pull request, such as the runner image.
+
+No input or setting turns the skipping off. To run the tests of a commit again,
+re-run its pull request's `ci` run, or run
+`scripts/verify.sh --from unit --to slow` locally. To run them in the run on
+`master`, delete the successful pull request runs of `ci` for that commit
+(`gh run delete RUN-ID`), then re-run all jobs of the `master` run.
 
 The `authenticate` check is an early warning, not a security boundary. On a
 pull request the workflow, `scripts/authenticate-channel.sh` and the README
@@ -63,34 +85,116 @@ the package does not read them. Checking it, and running
 
 ## Kernel build
 
-`kernel-build.yml` runs on pull requests to `master` and pushes to `master` that
-change the package, the kernel.org keys and signatures, the Guix pin, the build,
-export and site scripts or the workflow itself (path filters), and by hand
-(`workflow_dispatch`). The timeouts are 90 minutes for `build` and 30 for
-`publish`. A new push to a pull request cancels its older run. On `master` a
-running job is not cancelled, but GitHub keeps only one `publish` job waiting: if
-a third arrives, the waiting one is dropped and its kernel is not published. A
-manual run on `master` publishes the current one. A run of the build spike (2026-12-25, GCC,
-7.3.6) built the kernel in 21 min 56 s. Times of this workflow:
-`docs/results/ci-kernel-build.md`.
+`kernel-build.yml` runs on pull requests to `master` and pushes to `master`
+that change the package, the kernel.org keys and signatures, the Guix pin, the
+build, reuse, export, confirm and site scripts or the workflow itself (path
+filters), and by hand (`workflow_dispatch`). The timeouts are 90 minutes for
+`build` and `confirm` and 30 for `publish`. A new push to a pull request
+cancels its older run. On `master` a running job is not cancelled, but GitHub
+keeps only one `publish` job waiting: if a third arrives, the waiting one is
+dropped and its kernel is not published. A manual run on `master` publishes the
+current one. A run of the build spike (2026-12-25, GCC, 7.3.6) built the kernel
+in 21 min 56 s. Times of this workflow: `docs/results/ci-kernel-build.md`.
 
-- `build`: read-only token, no secrets. It runs
-  `scripts/verify.sh --from build --to post-build`, then
-  `scripts/export-kernel.sh`, and uploads the artifact `kernel`
+- `build`: read-only token, no secrets. It first tries to get the kernel
+  already built (see "Where the kernel comes from"), then runs
+  `scripts/verify.sh --from build --to post-build`, which compiles only what it
+  did not get, then `scripts/export-kernel.sh`, and uploads the artifact `kernel`
   (`kernel.nar.zst` and `kernel.json`), kept for 14 days, only if all of that
   passed. The stage results are the artifact `verify-kernel-build`, uploaded
   even on failure.
-- `publish`: only on `master`, after `build`. It authenticates the commit,
-  checks and signs the artifact with `scripts/make-substitute-site.sh` and
-  deploys the site to GitHub Pages. It uses the environment `substitutes` and
-  its secret `SUBSTITUTE_SIGNING_KEY`, and runs one at a time.
+- `confirm`: only on `master`, after `build`. No secrets and no environment. It
+  looks for a second build with the same hash (see "The second build").
+- `publish`: only on `master`, after `build` and `confirm`. It authenticates the
+  commit, checks and signs the artifact with `scripts/make-substitute-site.sh`,
+  which signs only the hash that `confirm` passed on, and deploys the site to
+  GitHub Pages. It uses the environment `substitutes` and its secret
+  `SUBSTITUTE_SIGNING_KEY`, and runs one at a time.
 
 It is not a required check. With path filters, GitHub would leave a required
 check pending on a pull request that does not start the workflow. Look at it
 before merging a kernel change.
 
 Setup, trust, key rotation and use on the laptop: `docs/substitutes.md`.
-First publication: `docs/results/first-substitute.md`.
+First publication: `docs/results/first-substitute.md`. Reusing kernels, the
+`confirm` job and skipping tests on `master` have been tested only locally; they
+have not run on GitHub yet.
+
+### Where the kernel comes from
+
+A store path names one build, so `build` can ask for this commit's path before
+it compiles (`scripts/reuse-kernel.sh`):
+
+1. Downloaded from the site. Every run authorizes `keys/substitutes.pub` on its
+   runner and asks the site for that one path. Nothing else in CI trusts this
+   key.
+2. Reused from an earlier run of the same pull request. A pull request run
+   stores its kernel with `actions/cache` once it passed the checks and was
+   exported, under the key `kernel-v1-<store hash>`. A later run of that pull
+   request checks it before using it.
+3. Compiled, if neither gave it. A missing, damaged or unreachable copy leads
+   here, not to a failed run.
+
+`post-build` runs in all three cases. The run's summary says which one it was:
+``Kernel `<store path>`: compiled``, `downloaded from the site` or
+`reused from an earlier run`.
+
+A run on `master` never restores or stores a cached kernel, so nothing that a
+pull request can write gets signed. A kernel that is not on the site yet is
+therefore compiled from scratch on `master`, even if its pull request built it.
+That is also the second, separate build that `confirm` compares with the pull
+request's.
+
+To force a compilation:
+
+- Not published yet, on a pull request: delete the stored kernel
+  (`gh cache delete kernel-v1-<store hash>`, the hash is in the store path),
+  then re-run the run. Do this too if a stored kernel cannot be used: the runs
+  compile but do not replace it.
+- Already published: `kernel-build` downloads it, and no input changes that.
+  Start `build-spike` by hand, which does not use the site and publishes nothing
+  (see "Build spike").
+
+### The second build
+
+`scripts/confirm-kernel.sh` takes the store path and content hash of the `build`
+job's kernel and asks, in this order:
+
+1. the live site: does it offer this path, signed by `keys/substitutes.pub`?
+2. the artifacts of successful pull request runs of `kernel-build.yml` for this
+   exact commit;
+3. its own compilation, with only the official substitute servers.
+
+The first source that has the same path settles it. In the usual case that is
+the pull request's build, so `master` compiles once. A source that is missing,
+expired or fails leads to the next one. A kernel that the site already offers
+with this hash needs no further build.
+
+If a source has another hash, the run fails at once and asks no further source.
+Nothing is signed, the site does not change, and the log of `confirm` shows both
+hashes. No input publishes such a kernel. Meanwhile the laptop compiles it.
+
+What to do then:
+
+- Do not re-run until it passes. Another build may happen to agree and hide the
+  difference.
+- Keep both kernels before they expire, after 14 days:
+  `gh run download RUN-ID -n kernel -D DIR`, for the failed run and for the run
+  that its log names. If it names the site, take the site's narinfo and archive.
+  If it says "this build", the log has only that build's hash.
+- Build the same commit on a machine of your own that does not have this kernel
+  in its store, with the Guix of `ci/channels.lock`, and compare the hash of the
+  result with both:
+
+  ```sh
+  path=$(guix time-machine -C ci/channels.lock -- build \
+    --substitute-urls="https://bordeaux.guix.gnu.org https://ci.guix.gnu.org" \
+    -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd)
+  guix hash -S nar "$path"
+  ```
+
+- Find out why they differ. Until it is explained, treat it as possible
+  tampering.
 
 ## How CI pins Guix
 

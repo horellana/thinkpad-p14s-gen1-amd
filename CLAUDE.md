@@ -14,10 +14,14 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
     `required-options.txt`, `check-required-options.sh`.
 - `scripts/`: `update-linux.sh`, `regenerate-defconfig.sh`, `smoke-check.sh`,
   `verify.sh` (with `stages/`), `vm/` (level A and B VM tests),
-  `firmware-allowlist.txt`, `export-kernel.sh` (built kernel to an archive and
-  its description), `make-substitute-site.sh` (signs it and lays out the static
-  substitute site), `lib/` (with their Guile helpers `export-nar.scm`,
-  `expected-kernel.scm` and `substitute-narinfo.scm`). See `docs/substitutes.md`.
+  `firmware-allowlist.txt`, `authenticate-channel.sh`, `kernel-watch.sh`,
+  `commit-already-tested.sh` (did a pull request run already pass for this
+  commit), `reuse-kernel.sh` (gets an already built kernel into the store),
+  `export-kernel.sh` (built kernel to an archive and its description),
+  `confirm-kernel.sh` (finds a second build with the same hash),
+  `make-substitute-site.sh` (signs it and lays out the static substitute site),
+  `lib/` (shell and Guile helpers; `site-index.sh` and `site-index.html` write
+  the site's page). See `docs/ci.md` and `docs/substitutes.md`.
 - `ci/` (Guix pins and scripts for GitHub Actions: `channels.lock`,
   `image.lock`, `setup-guix.sh`, `build-image.sh`, `image-manifest.scm`) and
   `.github/workflows/` (`ci.yml`, `kernel-build.yml`, `kernel-watch.yml`,
@@ -131,10 +135,14 @@ Details and maintainer settings: `docs/ci.md`.
   `authenticate` (`scripts/authenticate-channel.sh` on the PR head commit, not
   GitHub's unsigned merge ref), then `unit`, `integration` and `slow`, each
   through `scripts/verify.sh --from S --to S` with `VERIFY_RESULTS_DIR` under
-  `$RUNNER_TEMP`. The TSV is an artifact, never committed.
+  `$RUNNER_TEMP`. The TSV is an artifact, never committed. On a push, those
+  three are skipped if a pull request run of `ci` already passed for the commit;
+  `authenticate` always runs.
 - `kernel-build.yml` on kernel-related changes (path filters) and by hand: job
-  `build` (no secrets) runs `scripts/verify.sh --from build --to post-build`
-  and uploads the artifact `kernel`; job `publish` (`master` only) signs it and
+  `build` (no secrets) takes the published kernel or one stored by the same pull
+  request if it can, runs `scripts/verify.sh --from build --to post-build` and
+  uploads the artifact `kernel`; job `confirm` (`master` only, no secrets) needs
+  a second build with the same hash; job `publish` (`master` only) signs it and
   deploys it to GitHub Pages. Not a required check. See `docs/substitutes.md`.
 - The VM tests are not in CI; run `scripts/verify.sh` locally before merging a
   change to `channel/**`, the defconfig, `keep-modules.list`, `trim.config` or
@@ -155,16 +163,23 @@ Details and maintainer settings: `docs/ci.md`.
 - Actions are pinned to full commit SHAs; `tests/unit/workflows.bats` enforces
   that, least-privilege `permissions`, `timeout-minutes`, no
   `pull_request_target`, no secrets, and a clean `actionlint`. The only
-  exceptions are in the `publish` job of `kernel-build.yml`: the secret
+  exceptions are `issues: write` in `kernel-watch.yml`, `actions: read` in the
+  jobs that look up earlier runs (`authenticate` in `ci.yml`, `confirm` in
+  `kernel-build.yml`), and in the `publish` job of `kernel-build.yml` the secret
   `SUBSTITUTE_SIGNING_KEY`, the environment `substitutes`, `pages: write` and
   `id-token: write`.
 - CI tests: `tests/unit/workflows.bats`, `ci-setup.bats`,
   `build-image.bats`,
-  `authenticate-channel.bats`, `kernel-watch.bats`, `verify-ci.bats`
+  `authenticate-channel.bats`, `kernel-watch.bats`, `verify-ci.bats`,
+  `commit-already-tested.bats`, `workflows-lookup.bats`, `workflows-skip.bats`
   (fixtures under `tests/fixtures/`).
 - Substitute tests: `tests/unit/export-kernel.bats`,
-  `make-substitute-site.bats`, `tests/integration/export-kernel.bats` (daemon),
-  `substitute-site.bats` (throwaway keys, HTTP server on 127.0.0.1).
+  `make-substitute-site.bats`, `reuse-kernel.bats`, `confirm-kernel.bats`,
+  `confirmed-hash.bats`, `site-index.bats`, `site-index-hook.bats`,
+  `workflows-reuse.bats`, `workflows-confirm.bats`,
+  `tests/integration/export-kernel.bats`, `reuse-kernel.bats`,
+  `confirm-kernel.bats` (daemon), `substitute-site.bats` (throwaway keys, HTTP
+  server on 127.0.0.1).
 
 ## Conventions
 
