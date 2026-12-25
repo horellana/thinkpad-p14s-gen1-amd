@@ -44,6 +44,14 @@ commit and check that the archive matches its description.
 - **WHEN** a pull request builds the kernel
 - **THEN** nothing is signed or published
 
+### Requirement: Only the kernel package is signed
+
+CI SHALL refuse to sign any store item other than this repository's kernel package.
+
+#### Scenario: Build job hands over another package
+- **WHEN** the archive's description names a store path of another package
+- **THEN** nothing is signed and the published site does not change
+
 ### Requirement: The published kernel is a valid substitute
 
 The site SHALL let Guix download the kernel over HTTPS once its public key is

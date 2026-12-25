@@ -67,6 +67,7 @@ laptop. Commit authentication in the job does not prevent it, because that perso
 can also change the workflow.
 
 Measures that reduce the exposure:
+- The job signs only store paths of the kernel package.
 - The secret belongs to an environment, `substitutes`, restricted to `master`, not
   to the whole repository. Pull requests and other branches do not receive it.
 - Only the `publish` job may name it; `workflows.bats` enforces that.
@@ -94,7 +95,9 @@ The `publish` job deploys it with GitHub's Pages actions, pinned by SHA. These n
 
 A deployment replaces the whole site, so the job first downloads the previous
 kernels from the live site and keeps the last three (about 90 MB; Pages allows
-1 GB). If it cannot read them, it publishes only the new one. Publish jobs do not
+1 GB). An index, `kernels.json`, lists them, newest first; kernels are copied
+unchanged, and one that the current public key does not verify is dropped. If it
+cannot read them, it publishes only the new one. Publish jobs do not
 run at the same time.
 
 ### D5. Metadata comes from Guix's own code
