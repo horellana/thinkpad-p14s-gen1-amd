@@ -16,5 +16,20 @@ identical (`kernel-reproducibility.md`). The second run was slower almost
 throughout, without a pause, which points to a slower machine. The processor
 model was not recorded. The timeout is 90 minutes.
 
+## A published kernel
+
+Pull request #5, run 51840208589 (63dab6b), 2026-12-25. The same kernel was already
+on the substitute site, so the job downloaded it. `confirm` and `publish` were
+skipped, as they must be on a pull request.
+
+| Step | Time |
+|---|---|
+| Install Guix | 83 s |
+| Get the published kernel (30 MB) | 2 s |
+| `verify.sh --from build --to post-build` | 23 s |
+| Whole `build` job | 1 min 57 s |
+
+The exported kernel has the published store path and content hash.
+
 Not checked yet: that a pull request changing only documentation does not start
 the workflow.

@@ -293,8 +293,8 @@ real site.
 Not run: the key rotation, going back to local builds, `--fallback`, the loop
 that lists the site's kernels, and a run from another branch that asks for the
 secret. The GitHub setting names were not checked against the current settings
-pages. The `confirm` job, reusing kernels and the page have been tested only
-locally; they have not run on GitHub yet.
+pages. The `confirm` job and the page have been tested only locally; they have
+not run on GitHub yet.
 
 `tests/integration/substitute-site.bats` checks, with throwaway keys and a local
 HTTP server, that `guix substitute` restores a kernel-named item from such a

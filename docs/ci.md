@@ -116,9 +116,10 @@ check pending on a pull request that does not start the workflow. Look at it
 before merging a kernel change.
 
 Setup, trust, key rotation and use on the laptop: `docs/substitutes.md`.
-First publication: `docs/results/first-substitute.md`. Reusing kernels, the
-`confirm` job and skipping tests on `master` have been tested only locally; they
-have not run on GitHub yet.
+First publication: `docs/results/first-substitute.md`. Downloading a
+published kernel took the `build` job to about 2 minutes on GitHub. Reusing a
+stored kernel, the `confirm` job and skipping tests on `master` have been tested
+only locally.
 
 ### Where the kernel comes from
 

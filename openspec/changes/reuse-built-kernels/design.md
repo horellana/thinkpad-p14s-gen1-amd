@@ -68,6 +68,8 @@ a compilation.
   holds only kernels; its holder can already publish a kernel.
 - [After a key rotation the old signatures do not verify] -> the kernel is compiled
   once more.
+- [A stored kernel that cannot be used is not replaced] -> that pull request compiles
+  on every run until the entry is deleted (`docs/ci.md`) or evicted.
 - [GitHub evicts caches after 7 days without use or above 10 GB] -> one more
   compilation. An entry is about 30 MB.
 
