@@ -50,13 +50,19 @@ The key is a GitHub secret. Whoever controls this repository or the
 maintainer's GitHub account therefore controls the key. Use two-factor
 authentication on that account.
 
-The publish job signs only the store path of the kernel package. This stops a
-bad build job from getting another package signed. It does not stop someone who
-can change the workflow or the script.
+The publish job computes the store path that the authenticated commit yields and
+signs only that one. This stops a bad build job from getting another package, or
+another version, signed. It does not prove that the content is right, and it does
+not stop someone who can change the workflow or the script. The Guix that does
+this comes from the CI image, pinned by digest in `ci/image.lock`.
 
 ## Setup by the maintainer
 
-Do this once. The publish job fails until it is done.
+Do this once, before the workflow reaches `master`. The publish job fails until it
+is done. Worse, GitHub creates a missing environment by itself when a job names
+it, without any branch restriction. A key stored there could be read from any
+branch of the repository. Check the restriction before step 4, even if the
+environment already exists.
 
 1. In the repository settings, under Pages, set the source to "GitHub Actions".
 2. Under Environments, create the environment `substitutes`. Restrict its
@@ -98,7 +104,8 @@ Do this once. The publish job fails until it is done.
 
    Keep no other copy of the private key. A lost key is replaced by a new one
    (see "Rotating the key").
-5. Commit `keys/substitutes.pub` with a signed commit and push it to `master`.
+5. Commit `keys/substitutes.pub` with a signed commit. The first time, put it in
+   the pull request that adds the workflow; later, push it to `master`.
 6. Publish the first kernel. A change to the public key alone does not start
    the workflow, so start it by hand: Actions tab, "kernel-build", "Run
    workflow" on `master`.
@@ -128,14 +135,18 @@ nonguix's:
                     ;; ... your other fields ...
                     (substitute-urls
                      (append
-                      (list "https://substitutes.nonguix.org"
-                            "https://horellana.github.io/thinkpad-p14s-gen1-amd")
-                      %default-substitute-urls))
+                      (list "https://substitutes.nonguix.org")
+                      %default-substitute-urls
+                      ;; Last: Guix takes the first server that has an item.
+                      (list "https://horellana.github.io/thinkpad-p14s-gen1-amd")))
                     (authorized-keys
                      (append
                       (list nonguix-key thinkpad-kernel-key)
                       %default-authorized-guix-keys))))
 ```
+
+The order matters: with this site last, the official servers are asked first, so it
+cannot replace a package that they have.
 
 Reconfigure. The running `guix-daemon` keeps its old URL list until it is
 restarted: reboot, or run `sudo herd restart guix-daemon` when nothing is

@@ -67,7 +67,9 @@ laptop. Commit authentication in the job does not prevent it, because that perso
 can also change the workflow.
 
 Measures that reduce the exposure:
-- The job signs only store paths of the kernel package.
+- The job signs only the store path that the authenticated commit's package
+  definition yields. It computes the path itself, without building, and refuses
+  an item with references, which the kernel has none of.
 - The secret belongs to an environment, `substitutes`, restricted to `master`, not
   to the whole repository. Pull requests and other branches do not receive it.
 - Only the `publish` job may name it; `workflows.bats` enforces that.
@@ -139,7 +141,8 @@ change documents the edit and does not make it.
 
 ## Migration Plan
 
-1. Create the key, the `substitutes` environment and Pages.
+1. Create the key, the `substitutes` environment and Pages, before the merge: a
+   job that names a missing environment makes GitHub create it unrestricted.
 2. Merge the workflow; the first kernel change on `master`, or a manual run there,
    publishes a kernel.
 3. Add the URL and key to the system configuration and reconfigure.

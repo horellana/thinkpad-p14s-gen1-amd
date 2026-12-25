@@ -65,8 +65,10 @@ the package does not read them. Checking it, and running
 change the package, the kernel.org keys and signatures, the Guix pin, the build,
 export and site scripts or the workflow itself (path filters), and by hand
 (`workflow_dispatch`). The timeouts are 90 minutes for `build` and 30 for
-`publish`. A new push to a pull request cancels its older run; runs on `master`
-are never cancelled. A run of the build spike (2026-12-25, GCC,
+`publish`. A new push to a pull request cancels its older run. On `master` a
+running job is not cancelled, but GitHub keeps only one `publish` job waiting: if
+a third arrives, the waiting one is dropped and its kernel is not published. A
+manual run on `master` publishes the current one. A run of the build spike (2026-12-25, GCC,
 7.3.6) built the kernel in 21 min 56 s.
 
 - `build`: read-only token, no secrets. It runs

@@ -46,10 +46,15 @@ commit and check that the archive matches its description.
 
 ### Requirement: Only the kernel package is signed
 
-CI SHALL refuse to sign any store item other than this repository's kernel package.
+CI SHALL refuse to sign any store item other than the kernel that the authenticated
+commit's package definition yields.
 
 #### Scenario: Build job hands over another package
 - **WHEN** the archive's description names a store path of another package
+- **THEN** nothing is signed and the published site does not change
+
+#### Scenario: Build job hands over another kernel
+- **WHEN** the description names a kernel store path that is not the one the commit yields
 - **THEN** nothing is signed and the published site does not change
 
 ### Requirement: The published kernel is a valid substitute
