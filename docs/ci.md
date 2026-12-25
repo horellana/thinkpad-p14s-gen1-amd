@@ -1,13 +1,16 @@
 # CI
 
 GitHub Actions for this repository. Spec and design:
-`openspec/changes/add-github-ci/`.
+`openspec/changes/add-github-ci/`, and `openspec/changes/build-kernel-in-ci/`
+for the kernel build.
 
 ## Workflows
 
 All in `.github/workflows/`. Every one has `permissions: contents: read`
-(the watch job adds `issues: write`), actions pinned to full commit SHAs, a
-`timeout-minutes` on every job, no `pull_request_target` and no secrets.
+(the watch job adds `issues: write`, and the kernel publish job adds
+`pages: write` and `id-token: write`), actions pinned to full commit SHAs, a
+`timeout-minutes` on every job, no `pull_request_target` and no secrets, except
+the substitute signing key in the kernel publish job.
 `tests/unit/workflows.bats` enforces these rules and runs `actionlint`.
 
 - `ci.yml`: on pull requests to `master` and pushes to `master`. Jobs:
@@ -31,6 +34,8 @@ All in `.github/workflows/`. Every one has `permissions: contents: read`
   (newer series). An issue with the same title, open or closed, suppresses a
   new one, so close an issue to skip that release. It does not run
   `update-linux.sh`; update the kernel locally with that script.
+- `kernel-build.yml`: builds the kernel, and publishes it from `master`. See
+  "Kernel build".
 - `build-spike.yml`: manual only. See "Build spike".
 
 The `authenticate` check is an early warning, not a security boundary. On a
@@ -42,14 +47,40 @@ maintainer reviewing and merging locally with signed commits. Reading the
 introduction from `master` would not help, because the PR can also edit
 `ci.yml`.
 
-The kernel build and the VM tests are not in CI. The hosted runner has 4 vCPU,
-16 GB RAM, 14 GB disk and a 6-hour job limit, and its CPU model is not
-documented. Run `scripts/verify.sh` locally for those.
+The VM tests are not in CI. They stay on the laptop: levels A and B need AMD CPU
+flags (`sse4a`, `clzero`) that the measured Intel runner does not have. Run
+`scripts/verify.sh` locally for those.
 
 Accepted risk: green CI is enough to merge. A change to `channel/**`, the
 defconfig, `keep-modules.list`, `trim.config` or the LLVM pin can reach
-`master` without having been built or booted. Running `scripts/verify.sh`
-before merging such a change is the maintainer's call.
+`master` without having been booted, and without having been built if nobody
+looks at `kernel-build`, which is not required. Checking it, and running
+`scripts/verify.sh` before merging such a change, is the maintainer's call.
+
+## Kernel build
+
+`kernel-build.yml` runs on pull requests to `master` and pushes to `master` that
+change the package, the kernel.org keys and signatures, the Guix pin or the
+build scripts (path filters), and by hand (`workflow_dispatch`). It has a
+90-minute timeout on the `build` job. A run of the build spike (2026-12-25, GCC,
+7.3.6) built the kernel in 21 min 56 s.
+
+- `build`: read-only token, no secrets. It runs
+  `scripts/verify.sh --from build --to post-build`, then
+  `scripts/export-kernel.sh`, and uploads the artifact `kernel`
+  (`kernel.nar.zst` and `kernel.json`), kept for 14 days, only if all of that
+  passed.
+- `publish`: only on `master`, after `build`. It authenticates the commit,
+  checks and signs the artifact with `scripts/make-substitute-site.sh` and
+  deploys the site to GitHub Pages. It uses the environment `substitutes` and
+  its secret `SUBSTITUTE_SIGNING_KEY`, and runs one at a time.
+
+It is not a required check. With path filters, GitHub would leave a required
+check pending on a pull request that does not start the workflow. Look at it
+before merging a kernel change.
+
+Setup, trust, key rotation and use on the laptop: `docs/substitutes.md`. It has
+not run on GitHub yet.
 
 ## How CI pins Guix
 
@@ -175,6 +206,8 @@ current settings page: check each when you apply it.
   `git merge -S`) and push.
 - Require approval for workflow runs from first-time contributors.
 - Require the CI checks (`authenticate`, `unit`, `integration`, `slow`) to pass
-  on `master`.
+  on `master`. Do not require the `kernel-build` jobs (see "Kernel build").
+- For the kernel substitutes, set up Pages and the `substitutes` environment
+  (see `docs/substitutes.md`).
 - Do not rely on "Require signed commits": GitHub's web-flow signature
   satisfies it and still breaks `guix pull`.

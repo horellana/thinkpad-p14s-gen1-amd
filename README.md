@@ -66,16 +66,18 @@ channel/                 only Guile modules and their aux files (what guix pull 
   thinkpad-p14s-gen1-amd/packages/aux-files/      defconfig, required-options.txt,
                                                   check-required-options.sh
 scripts/                 update-linux.sh, regenerate-defconfig.sh, smoke-check.sh,
-                         verify.sh (stages/), vm/ (VM tests), firmware-allowlist.txt
-keys/                    pinned kernel.org signing keys (kernel-org.gpg) and
-                         signatures/ (verified linux-<version>.tar.sign per version)
+                         verify.sh (stages/), vm/ (VM tests), firmware-allowlist.txt,
+                         export-kernel.sh, make-substitute-site.sh
+keys/                    pinned kernel.org signing keys (kernel-org.gpg),
+                         signatures/ (verified linux-<version>.tar.sign per version) and
+                         substitutes.pub (kernel substitutes, not created yet)
 keep-modules.list        modules kept regardless of what modprobed-db saw
 trim.config              =y cuts applied when regenerating the defconfig
 manifest.scm             tools for tests (manifest-kernel.scm may add the slow-test tools)
 tests/                   bats: unit/, integration/, vm/, stubs/, fixtures/, helpers/
 ci/                      Guix and image pins and scripts for GitHub Actions (see docs/ci.md)
-.github/workflows/       ci.yml, kernel-watch.yml, build-spike.yml
-docs/                    install, ci, measurement, modprobed-db, manual-checks, results/
+.github/workflows/       ci.yml, kernel-build.yml, kernel-watch.yml, build-spike.yml
+docs/                    install, ci, substitutes, measurement, modprobed-db, manual-checks, results/
 openspec/                specs, design and tasks of the change
 ```
 
@@ -129,8 +131,15 @@ for VMs, so a default Guix `operating-system` and Guix test VMs build with it.
 GitHub Actions runs on pull requests to `master` and on pushes to `master`:
 channel authentication, then the `unit`, `integration` and `slow` stages of
 `scripts/verify.sh`, on a pinned Guix (`ci/channels.lock`). A daily job opens an
-issue when kernel.org publishes a newer stable kernel. The kernel build and the
-VM tests do not run in CI; they stay local (`scripts/verify.sh`).
+issue when kernel.org publishes a newer stable kernel. The VM tests do not run
+in CI; they stay local (`scripts/verify.sh`).
+
+Changes that affect the kernel are also built in CI, and from `master` the
+kernel is meant to be published as a signed Guix substitute for the
+maintainer's laptop. This has not run on GitHub yet. You do not need it to use
+the channel: without it, Guix compiles the kernel. Authorizing its key would
+trust its holder with any package, not only the kernel; read
+[docs/substitutes.md](docs/substitutes.md) first.
 
 Topic branches merge straight into `master`. Merge locally (fast-forward or
 `git merge -S`) and push; do not use GitHub's merge buttons. Their commits are
