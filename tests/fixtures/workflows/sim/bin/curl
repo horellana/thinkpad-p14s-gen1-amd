@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# curl for kernel.org's release list and the substitute site. The site serves
+# what was last deployed; the narinfo of the new kernel fails SIM_SITE_DELAY
+# times first, as while a deployment spreads.
+set -euo pipefail
+for arg in "$@"; do
+  [[ "$arg" != https://api.github.com/* ]] || exec "$SIM_FIXTURES/../api/curl" "$@"
+done
+out='' write='' head=0 fail=0 retry=0 delay=1 all=0 url=''
+while (($# > 0)); do
+  arg=$1
+  shift
+  case "$arg" in
+    --output) out=$1; shift ;;
+    --write-out) write=$1; shift ;;
+    --head) head=1 ;;
+    --fail | --fail-with-body) fail=1 ;;
+    --retry) retry=$1; shift ;;
+    --retry-delay) delay=$1; shift ;;
+    --retry-all-errors) all=1 ;;
+    --url) url=$1; shift ;;
+    --max-time | --connect-timeout | --max-filesize | --proto | --retry-max-time | --header | --user-agent) shift ;;
+    --*) ;;
+    -?*)
+      rest=${arg#-}
+      while [[ -n "$rest" ]]; do
+        c=${rest:0:1}
+        rest=${rest:1}
+        case "$c" in
+          f) fail=1 ;;
+          I) head=1 ;;
+          o | w | m | H | A)
+            value=$rest
+            rest=''
+            [[ -n "$value" ]] || { value=$1; shift; }
+            case "$c" in o) out=$value ;; w) write=$value ;; esac
+            ;;
+        esac
+      done
+      ;;
+    *) url=$arg ;;
+  esac
+done
+printf '%s\tcurl\t\t%s\n' "$SIM_JOB" "$url" >>"$SIM/log"
+
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+get() { # sets code
+  local name
+  code=404
+  : >"$body"
+  case "$url" in
+    https://www.kernel.org/releases.json)
+      [[ "$SIM_JOB" == "$SIM_FAIL" ]] && { code=000; return; }
+      cp "$SIM/releases.json" "$body"
+      code=200
+      ;;
+    "$SIM_SITE"/*)
+      name=${url#"$SIM_SITE/"}
+      [[ "$name" != *..* && -f "$SIM/live/$name" ]] || return 0
+      if [[ "$name" == *.narinfo ]]; then
+        echo . >>"$SIM/narinfo-requests"
+        (($(wc -l <"$SIM/narinfo-requests") > SIM_SITE_DELAY)) || return 0
+        printf '%s\tnarinfo-served\t\t%s\n' "$SIM_JOB" "$url" >>"$SIM/log"
+      fi
+      cp "$SIM/live/$name" "$body"
+      code=200
+      ;;
+    *) code=000 ;;
+  esac
+}
+for ((attempt = 0; ; attempt++)); do
+  get
+  [[ "$code" != 200 ]] || break
+  ((attempt < retry)) || break
+  # as curl: 404 is retried only with --retry-all-errors
+  ((all)) || [[ "$code" == 000 ]] || break
+  "$SIM_FIXTURES/bin/sim-clock" "$delay" >/dev/null || exit 28
+done
+rc=0
+if [[ "$code" == 000 ]]; then
+  rc=7
+elif [[ "$code" != 200 ]] && ((fail)); then
+  rc=22
+fi
+if ((rc == 0 && !head)); then
+  if [[ -n "$out" ]]; then
+    [[ "$out" == /dev/null ]] || cp "$body" "$out"
+  else
+    cat "$body"
+  fi
+fi
+if [[ -n "$write" ]]; then
+  write=${write//'%{http_code}'/$code}
+  write=${write//'%{response_code}'/$code}
+  printf '%b' "$write"
+fi
+exit "$rc"

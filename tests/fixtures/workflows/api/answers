@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# API_SOURCE for a fixed series of answers: the files of $API_ANSWERS in the
+# order 1, 2, 3..., the last one repeating. NAME.list is a list of artifacts,
+# one "name expired" per line; NAME.body is sent as it is; NAME.error is an
+# HTTP error and NAME.hang no answer at all. A name= in the query filters a
+# list, as GitHub does.
+set -euo pipefail
+n=$(cat "$API_ANSWERS/count" 2>/dev/null || echo 0)
+n=$((n + 1))
+[[ -n "$(compgen -G "$API_ANSWERS/$n.*")" ]] || n=$((n - 1))
+echo "$n" >"$API_ANSWERS/count"
+file=$(compgen -G "$API_ANSWERS/$n.*")
+case "$file" in
+  *.list)
+    name=''
+    [[ ! "$1" =~ [?\&]name=([^\&]*) ]] || name=${BASH_REMATCH[1]}
+    jq -Rn --arg name "$name" '
+      [inputs | split(" ") | {id: 1, name: .[0], expired: (.[1] == "true")}
+       | select($name == "" or .name == $name)]
+      | {total_count: length, artifacts: .}' "$file"
+    ;;
+  *.body) cat "$file" ;;
+  *.error) echo '{"message": "Server Error"}'; exit 1 ;;
+  *.hang) exit 2 ;;
+esac

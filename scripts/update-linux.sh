@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Updates linux-thinkpad-p14s-gen1-amd to kernel.org's latest stable release:
-# reads latest_stable from releases.json, downloads the tarball and its
-# signature, verifies the signature against a pinned keyring, then rewrites
-# %linux-version and %linux-hash in linux.scm
+# Updates linux-thinkpad-p14s-gen1-amd to kernel.org's latest stable release,
+# or to the version given with --to: reads latest_stable from releases.json
+# (not with --to), downloads the tarball and its signature, verifies the
+# signature against a pinned keyring and that the tarball holds that version,
+# then rewrites %linux-version and %linux-hash in linux.scm
 # and keeps the verified signature as keys/signatures/linux-<version>.tar.sign.  On a series jump (major.minor
 # changes) it also regenerates the defconfig with olddefconfig/savedefconfig
 # and prints the new symbols.  Ends with `guix build` unless --no-build; the
@@ -20,10 +21,14 @@ keyring=${UPDATE_LINUX_KEYRING:-$repo/keys/kernel-org.gpg}
 
 usage() {
   cat <<USAGE
-Usage: ${0##*/} [--no-build]
+Usage: ${0##*/} [--no-build] [--to VERSION] [--save-configs DIR]
 
 Update the kernel package to kernel.org's latest stable release.
 
+  --to VERSION update to VERSION (x.y or x.y.z) without reading releases.json
+  --save-configs DIR
+               on a series change, write the full configurations before and
+               after to DIR/old.config and DIR/new.config (DIR absent or empty)
   --no-build   update linux.scm (and the defconfig) without running guix build
   -h, --help   show this help
 
@@ -40,11 +45,30 @@ die() {
 }
 
 build=1
+to=
+save_dir=
+usage_error() {
+  echo "error: $*" >&2
+  usage >&2
+  exit 2
+}
+version_re='^[1-9][0-9]{0,3}\.(0|[1-9][0-9]{0,3})(\.[1-9][0-9]{0,3})?$'
 while (($# > 0)); do
   case "$1" in
     --no-build) build=0 ;;
+    --to)
+      [[ -z "$to" ]] || usage_error "--to given twice"
+      [[ "${2-}" =~ $version_re ]] || usage_error "--to needs a version (x.y or x.y.z)"
+      to=$2
+      shift
+      ;;
+    --save-configs)
+      [[ -n "${2-}" ]] || usage_error "--save-configs needs a directory"
+      save_dir=$2
+      shift
+      ;;
     -h | --help) usage; exit 0 ;;
-    *) echo "error: unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *) usage_error "unknown option: $1" ;;
   esac
   shift
 done
@@ -70,27 +94,39 @@ vcmp() {
 
 current=$(sed -n 's/^(define %linux-version "\([^"]*\)")$/\1/p' "$scm")
 [[ -n "$current" ]] || die "cannot read %linux-version from $scm"
+if [[ -n "$save_dir" && -e "$save_dir" ]]; then
+  [[ -d "$save_dir" && -z "$(ls -A -- "$save_dir")" ]] ||
+    die "not an empty directory: $save_dir"
+fi
 
 tmp=$(mktemp -d)
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
-fetch "$releases_url" "$tmp/releases.json" || die "cannot fetch $releases_url"
-latest=$(jq -er '.latest_stable.version // empty' "$tmp/releases.json") ||
-  die "no latest_stable.version in releases.json"
-[[ "$latest" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] ||
-  die "unexpected latest_stable version: $latest"
+# latest: the version to update to
+if [[ -n "$to" ]]; then
+  latest=$to
+  echo "current: $current   requested: $latest"
+else
+  fetch "$releases_url" "$tmp/releases.json" || die "cannot fetch $releases_url"
+  latest=$(jq -er '.latest_stable.version // empty' "$tmp/releases.json") ||
+    die "no latest_stable.version in releases.json"
+  [[ "$latest" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] ||
+    die "unexpected latest_stable version: $latest"
+  echo "current: $current   latest stable: $latest"
+fi
 
-echo "current: $current   latest stable: $latest"
 case "$(vcmp "$latest" "$current")" in
   0) echo "already up to date."; exit 0 ;;
   -1) die "upstream $latest is older than the package version $current" ;;
 esac
 
 # fetch_verified VER: download linux-VER.tar.xz and .tar.sign into $tmp and
-# check the signature, which kernel.org makes over the uncompressed tar.
+# check the signature, which kernel.org makes over the uncompressed tar.  The
+# signature does not cover the file name, so also check that the tarball holds
+# linux-VER and not another release.
 fetch_verified() {
-  local ver=$1 base
+  local ver=$1 base top
   base="$mirror/v${ver%%.*}.x/linux-$ver"
   fetch "$base.tar.xz" "$tmp/linux-$ver.tar.xz" || die "cannot download $base.tar.xz"
   fetch "$base.tar.sign" "$tmp/linux-$ver.tar.sign" || die "cannot download $base.tar.sign"
@@ -98,6 +134,9 @@ fetch_verified() {
     die "cannot decompress linux-$ver.tar.xz"
   gpgv --keyring "$keyring" "$tmp/linux-$ver.tar.sign" "$tmp/linux-$ver.tar" 2>/dev/null ||
     die "signature verification failed for linux-$ver.tar"
+  top=$(tar -tf "$tmp/linux-$ver.tar" | cut -d/ -f1 | sort -u) ||
+    die "cannot list linux-$ver.tar"
+  [[ "$top" == "linux-$ver" ]] || die "linux-$ver.tar.xz holds $top, not linux-$ver"
   rm -f "$tmp/linux-$ver.tar"
 }
 
@@ -128,6 +167,11 @@ if [[ "$(mm "$latest")" != "$(mm "$current")" ]]; then
   kmake "$tree" savedefconfig >&2 || die "make savedefconfig failed"
   [[ -s "$tree/defconfig" ]] || die "savedefconfig produced no defconfig"
   new_defconfig="$tree/defconfig"
+  if [[ -n "$save_dir" ]]; then
+    mkdir -p -- "$save_dir"
+    cp "$old_tree/.config" "$save_dir/old.config"
+    cp "$tree/.config" "$save_dir/new.config"
+  fi
 fi
 
 # Everything checked: stage both files next to their targets, then move them.

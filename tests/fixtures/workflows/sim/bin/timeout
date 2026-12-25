@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# timeout on the job's clock: what sleeps inside it ends at the limit.
+set -euo pipefail
+while [[ "${1:-}" == -* ]]; do
+  case "$1" in
+    -k | -s | --kill-after | --signal) shift 2 ;;
+    *) shift ;;
+  esac
+done
+[[ "$1" =~ ^([0-9]+)(\.[0-9]+)?([smhd]?)$ ]] || exit 125
+n=${BASH_REMATCH[1]}
+case "${BASH_REMATCH[3]}" in
+  m) n=$((n * 60)) ;;
+  h) n=$((n * 3600)) ;;
+  d) n=$((n * 86400)) ;;
+esac
+shift
+end=$(($(<"$SIM_JOBDIR/clock") + n))
+[[ -z "${SIM_DEADLINE:-}" ]] || ((SIM_DEADLINE >= end)) || end=$SIM_DEADLINE
+export SIM_DEADLINE=$end
+exec "$@"

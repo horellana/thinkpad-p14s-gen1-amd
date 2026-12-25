@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# API_SOURCE of a simulated run: the uploaded site is listed as github-pages
+# only from the third request on, as when GitHub is slow to list it.
+set -euo pipefail
+names=()
+if [[ -d "$SIM/pages" ]]; then
+  echo . >>"$SIM/pages-requests"
+  if (($(wc -l <"$SIM/pages-requests") > 2)); then
+    names+=(github-pages)
+    [[ ! "$1" =~ ^repos/owner/repo/actions/runs/4242/artifacts ]] || touch "$SIM/pages-listed"
+  fi
+fi
+jq -n '{total_count: ($ARGS.positional | length),
+        artifacts: [$ARGS.positional[] | {id: 1, name: ., expired: false}]}' \
+  --args kernel ${names[@]+"${names[@]}"}

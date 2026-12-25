@@ -11,6 +11,9 @@ Status on 2026-12-25: in use. The laptop runs a kernel published this way
 
 The workflow is `.github/workflows/kernel-build.yml` (see `docs/ci.md`). It
 starts on a change that can affect the kernel, and by hand.
+`.github/workflows/kernel-update.yml` also publishes to the same site, with the
+same environment and key, for the automatic updates
+(`docs/kernel-updates.md`; not run on GitHub yet).
 
 On a pull request, the `build` job gets the kernel (from the site, from an
 earlier run of the pull request, or by compiling it), runs `post-build` and
@@ -225,7 +228,7 @@ differs from the one in `ci/channels.lock`. Then either:
   default.
 
 If the version is missing, CI has not published it: check the `kernel-build`
-run on `master`.
+and `kernel-update` runs on `master`.
 
 If the path matches and Guix still wants to build it, check that the key and
 URL are in the running configuration. Guix also remembers a failed lookup for a
@@ -267,7 +270,8 @@ After a leak:
 Remove the URL and `thinkpad-kernel-key` from the configuration, reconfigure and
 restart `guix-daemon`. The laptop compiles the kernel again.
 
-To retire the feature, also delete the secret, the workflow and the site.
+To retire the feature, also delete the secret, both publishing workflows and the
+site. The automatic updates cannot advance `master` without publishing.
 
 ## When the site is down
 
@@ -297,8 +301,8 @@ real site.
 Not run: the key rotation, going back to local builds, `--fallback`, the loop
 that lists the site's kernels, and a run from another branch that asks for the
 secret. The GitHub setting names were not checked against the current settings
-pages. The `confirm` job and the page have been tested only locally; they have
-not run on GitHub yet.
+pages. The `confirm` job has run on GitHub only with a kernel that the site
+already had.
 
 `tests/integration/substitute-site.bats` checks, with throwaway keys and a local
 HTTP server, that `guix substitute` restores a kernel-named item from such a

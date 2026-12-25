@@ -18,7 +18,7 @@ request and merge it. The maintainer wants `guix pull` and
 - A new stable series is taken from its first point release (`7.4.1`), or earlier if
   the packaged series has reached its end of life.
 - An update stops, with an issue, if a check fails or if a new series would drop an
-  option that the kernel has enabled today.
+  option that the repository's configuration enables.
 - **BREAKING**: commits by an update bot, signed with its own key, are authorized in
   the channel.
 - The daily release watch is replaced: issues are opened only when an update stopped.

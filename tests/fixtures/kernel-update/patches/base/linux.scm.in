@@ -1,0 +1,17 @@
+;;; Fixture kernel package.  This file runs at `guix pull`, so only the two
+;;; values below may ever change without a person.
+
+(define-module (thinkpad-p14s-gen1-amd packages linux)
+  #:use-module (guix download)
+  #:use-module (guix packages))
+
+(define %linux-version "@VERSION@")
+
+(define %linux-hash "@HASH@")
+
+(define %linux-source
+  (origin
+    (method url-fetch)
+    (uri (string-append "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-"
+                        %linux-version ".tar.xz"))
+    (sha256 (base32 %linux-hash))))

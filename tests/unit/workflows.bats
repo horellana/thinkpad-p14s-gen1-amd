@@ -2,8 +2,9 @@
 # Hardening rules for the GitHub workflows (design D6) and the shape of the
 # real workflows. The rule checker lives in
 # tests/fixtures/workflows/lib.bash and is proved against fixture workflows
-# (good.yml plus one file per single break, and publish/ for the kernel publish
-# job); CI-T167 and CI-T63 to CI-T180 then apply it to
+# (good.yml plus one file per single break, publish/ for the kernel publish
+# job and update/ for the kernel update); CI-T167 and CI-T63 to CI-T180 then
+# apply it to
 # .github/workflows (WF_DIR overrides the directory).
 
 # The jq programs are single-quoted on purpose; bats runs each test in a subshell.
@@ -17,10 +18,11 @@ setup() {
   common_setup
   FIX="$WF_FIXTURES"
   CI="$WF_DIR/ci.yml"
-  WATCH="$WF_DIR/kernel-watch.yml"
+  UPDATE="$WF_DIR/kernel-update.yml"
   SPIKE="$WF_DIR/build-spike.yml"
   KBUILD="$WF_DIR/kernel-build.yml"
   PUB="$FIX/publish"
+  UPD="$FIX/update/good.yml"
 }
 
 teardown() {
@@ -134,38 +136,40 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
   assert_rule_accepts permissions_top good
 }
 
-@test "CI-T50 top-level issues: write fails even in kernel-watch.yml" {
+@test "CI-T50 top-level issues: write fails even in kernel-update.yml" {
   assert_rule_rejects permissions_top perm-top-issues-write
-  assert_rule_rejects permissions_top perm-top-issues-write kernel-watch.yml
+  assert_rule_rejects permissions_top perm-top-issues-write kernel-update.yml
 }
 
-@test "CI-T51 job-level issues: write on a job other than kernel-watch fails in kernel-watch.yml" {
-  assert_rule_rejects permissions_jobs job-issues-write-unit kernel-watch.yml
+@test "CI-T51 job-level issues: write on a job other than report fails in kernel-update.yml" {
+  assert_rule_rejects permissions_jobs job-issues-write-unit kernel-update.yml
   [[ "$output" == *unit* ]]
 }
 
-@test "CI-T51 job-level issues: write on the kernel-watch job fails outside kernel-watch.yml" {
-  assert_rule_rejects permissions_jobs watch-issues-write ci.yml
+@test "CI-T51 job-level issues: write on the report job fails outside kernel-update.yml" {
+  assert_rule_rejects permissions_jobs report-issues-write ci.yml
+  assert_rule_rejects permissions_jobs report-issues-write kernel-build.yml
+  assert_rule_rejects permissions_jobs report-issues-write build-spike.yml
 }
 
 @test "CI-T51 job-level pull-requests: write fails" {
   assert_rule_rejects permissions_jobs job-pull-requests
-  assert_rule_rejects permissions_jobs job-pull-requests kernel-watch.yml
+  assert_rule_rejects permissions_jobs job-pull-requests kernel-update.yml
 }
 
 @test "CI-T51 job-level id-token: write fails" {
   assert_rule_rejects permissions_jobs job-id-token
-  assert_rule_rejects permissions_jobs job-id-token kernel-watch.yml
+  assert_rule_rejects permissions_jobs job-id-token kernel-update.yml
 }
 
 @test "CI-T51 job-level actions: write fails" {
   assert_rule_rejects permissions_jobs job-actions-write
-  assert_rule_rejects permissions_jobs job-actions-write kernel-watch.yml
+  assert_rule_rejects permissions_jobs job-actions-write kernel-update.yml
 }
 
-@test "CI-T52 the kernel-watch job with contents: read and issues: write passes in kernel-watch.yml" {
-  assert_rule_accepts permissions_jobs watch-issues-write kernel-watch.yml
-  run wf_check_all "$FIX/watch-issues-write.yml" kernel-watch.yml
+@test "CI-T52 the report job with contents: read and issues: write passes in kernel-update.yml" {
+  assert_rule_accepts permissions_jobs report-issues-write kernel-update.yml
+  run wf_check_all "$FIX/report-issues-write.yml" kernel-update.yml
   [[ "$status" -eq 0 ]]
 }
 
@@ -303,9 +307,9 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
 
 # ------------------------------------------------------ the real workflows
 
-@test "CI-T167 .github/workflows has ci.yml, kernel-watch.yml, build-spike.yml and kernel-build.yml" {
+@test "CI-T167 .github/workflows has ci.yml, kernel-update.yml, build-spike.yml and kernel-build.yml" {
   wf_need "$CI"
-  wf_need "$WATCH"
+  wf_need "$UPDATE"
   wf_need "$SPIKE"
   wf_need "$KBUILD"
 }
@@ -317,7 +321,7 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
 @test "CI-T167 a workflow nobody listed, .yml or .yaml, is still checked" {
   local d="$TEST_ROOT/workflows" f ext
   mkdir -p "$d"
-  for f in ci kernel-watch build-spike kernel-build; do
+  for f in ci kernel-update build-spike kernel-build; do
     cp "$FIX/good.yml" "$d/$f.yml"
   done
   run wf_check_dir "$d"
@@ -333,7 +337,7 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
 
 @test "CI-T167 actionlint is clean on every workflow in .github/workflows" {
   wf_need "$CI"
-  wf_need "$WATCH"
+  wf_need "$UPDATE"
   wf_need "$SPIKE"
   wf_need "$KBUILD"
   local files=() f
@@ -447,27 +451,6 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
   wf_need "$CI"
   [[ "$(wf_jq "$CI" '.concurrency.group // "" | test("github\\.event\\.pull_request\\.number|github\\.ref")')" == true ]]
   [[ "$(wf_jq "$CI" '.concurrency["cancel-in-progress"] | . != null and . != false')" == true ]]
-}
-
-@test "CI-T70 kernel-watch.yml triggers exactly on schedule and workflow_dispatch" {
-  wf_need "$WATCH"
-  [[ "$(wf_triggers "$WATCH" | sort | tr '\n' ' ')" == "schedule workflow_dispatch " ]]
-  [[ "$(wf_jq "$WATCH" '.on.schedule | length > 0 and all(.[]; (.cron | type) == "string" and (.cron | length) > 0)')" == true ]]
-}
-
-@test "CI-T70 kernel-watch.yml runs scripts/kernel-watch.sh" {
-  wf_need "$WATCH"
-  [[ "$(wf_jq "$WATCH" '[.jobs[].steps[]? | select((.run // "") | test("scripts/kernel-watch\\.sh"))] | length')" -ge 1 ]]
-}
-
-@test "CI-T70 kernel-watch.yml passes GH_TOKEN from the workflow token, checks out master and skips Guix" {
-  wf_need "$WATCH"
-  [[ "$(wf_jq "$WATCH" '
-    [.. | objects | .GH_TOKEN? // empty | tostring
-     | select(test("github\\.token|secrets\\.GITHUB_TOKEN"))] | length')" -ge 1 ]]
-  [[ "$(wf_jq "$WATCH" '[.jobs[].steps[]? | select((.uses // "") | startswith("actions/checkout@"))
-                         | select(.with.ref == "master")] | length')" -ge 1 ]]
-  run ! command grep -q 'setup-guix' "$WATCH"
 }
 
 @test "CI-T71 build-spike.yml triggers only on workflow_dispatch" {
@@ -671,6 +654,166 @@ assert_publish_breaks() { # RULE FIXTURE...
   [[ "$(find "$PUB" -name '*.yml' | wc -l)" -eq $((${#rows[@]} + 2)) ]]
 }
 
+# ------------------------------------ the exceptions of the kernel update
+
+# Changed copies of update/good.yml, read as NAME. CHANGE is a yq expression.
+update_variant() { # NAME CHANGE
+  local out="$TEST_ROOT/variant.yml"
+  yq "$2" "$UPD" >"$out" || return 1
+  if [[ "$2" != . ]] && cmp -s <(yq '.' "$UPD") "$out"; then
+    echo "the change changes nothing: $2" >&2
+    return 1
+  fi
+  echo "$out"
+}
+
+# update_breaks RULE CHANGE...: each changed copy, read as kernel-update.yml,
+# breaks RULE (and the rule names the workflow).
+update_breaks() {
+  local rule=$1 change f bad=0
+  shift
+  for change in "$@"; do
+    f=$(update_variant kernel-update.yml "$change") || return 1
+    run "wf_rule_$rule" "$f" kernel-update.yml
+    [[ "$status" -eq 1 && "$output" == *kernel-update.yml* ]] ||
+      { echo "$rule accepts: $change" >&2; bad=1; }
+  done
+  [[ "$bad" -eq 0 ]]
+}
+
+BOT_KEY='"${{ secrets.KERNEL_UPDATE_SIGNING_KEY }}"'
+SITE_KEY='"${{ secrets.SUBSTITUTE_SIGNING_KEY }}"'
+
+@test "CI-T400 the good kernel-update fixture passes every rule as kernel-update.yml" {
+  run wf_check_all "$UPD" kernel-update.yml
+  echo "$output"
+  [[ "$status" -eq 0 && -z "$output" ]]
+}
+
+@test "CI-T400 the exceptions of the kernel update apply to no other workflow" {
+  local name
+  for name in ci.yml kernel-build.yml build-spike.yml other.yml; do
+    run wf_rule_permissions_jobs "$UPD" "$name"
+    [[ "$status" -eq 1 ]]
+    [[ "$output" == *"job plan: permissions grant issues: read"* ]]
+    [[ "$output" == *"job report: permissions grant issues: write"* ]]
+    [[ "$output" == *"job advance: permissions grant contents: write"* ]]
+    run wf_rule_secrets "$UPD" "$name"
+    [[ "$status" -eq 1 && "$output" == *KERNEL_UPDATE_SIGNING_KEY* ]]
+    run wf_rule_environment "$UPD" "$name"
+    [[ "$status" -eq 1 && "$output" == *"job commit:"* ]]
+    run wf_rule_no_publish "$UPD" "$name"
+    [[ "$status" -eq 1 ]]
+    [[ "$output" == *commit-kernel-update* && "$output" == *advance-channel* ]]
+  done
+}
+
+@test "CI-T400 contents: write, issues: write and issues: read each belong to one job only" {
+  update_breaks permissions_jobs \
+    '.jobs.plan.permissions.contents = "write"' \
+    '.jobs.publish.permissions.contents = "write"' \
+    '.jobs.report.permissions.contents = "write"' \
+    '.jobs.commit.permissions.contents = "write"' \
+    '.jobs.advance.permissions.issues = "write"' \
+    '.jobs.plan.permissions.issues = "write"' \
+    '.jobs.commit.permissions.issues = "read"' \
+    '.jobs.advance.permissions.pages = "write"' \
+    '.jobs.advance.permissions.id-token = "write"' \
+    '.jobs.advance.permissions.actions = "write"' \
+    '.jobs.plan.permissions.actions = "read"' \
+    '.jobs.report.permissions.pull-requests = "write"' \
+    '.jobs.advance.permissions = "write-all"'
+  update_breaks permissions_top \
+    '.permissions.contents = "write"' \
+    '.permissions.issues = "read"'
+}
+
+@test "CI-T400 each signing key is allowed in one step of its own job only" {
+  update_breaks secrets \
+    ".jobs.plan.steps[0].env.K = $BOT_KEY" \
+    ".jobs.publish.steps[0].env.K = $BOT_KEY" \
+    ".jobs.advance.steps[0].env.K = $BOT_KEY" \
+    ".jobs.report.steps[0].env.K = $BOT_KEY" \
+    ".jobs.commit.steps[0].env.K = $SITE_KEY" \
+    ".jobs.advance.steps[0].env.K = $SITE_KEY" \
+    ".jobs.commit.steps += [{\"run\": \"true\", \"env\": {\"K\": $BOT_KEY}}]" \
+    ".jobs.publish.steps += [{\"run\": \"true\", \"env\": {\"K\": $SITE_KEY}}]" \
+    ".jobs.commit.env.K = $BOT_KEY" \
+    ".env.K = $BOT_KEY" \
+    '.jobs.commit.steps[0].run = "echo ${{ secrets.KERNEL_UPDATE_SIGNING_KEY }}"' \
+    '.jobs.commit.steps[0].with.k = "${{ secrets.KERNEL_UPDATE_SIGNING_KEY }}"' \
+    '.jobs.commit.steps[0].env.K = "x${{ secrets.KERNEL_UPDATE_SIGNING_KEY }}"' \
+    '.jobs.commit.steps[0].env.K = "${{ secrets.DEPLOY_KEY }}"' \
+    '.jobs.commit.steps[0].env.K = "${{ toJSON(secrets) }}"' \
+    '.jobs.commit.secrets = "inherit"'
+}
+
+@test "CI-T400 each signing key needs its own environment, and no other job has one" {
+  update_breaks environment \
+    'del(.jobs.commit.environment)' \
+    'del(.jobs.publish.environment)' \
+    '.jobs.commit.environment = "substitutes"' \
+    '.jobs.publish.environment = "channel-updates"' \
+    '.jobs.plan.environment = "channel-updates"' \
+    '.jobs.advance.environment = "channel-updates"' \
+    '.jobs.report.environment = "substitutes"' \
+    '.jobs.commit.environment = {"name": "other"}'
+  local f
+  f=$(update_variant kernel-update.yml '.jobs.commit.environment = {"name": "channel-updates"}')
+  run wf_rule_environment "$f" kernel-update.yml
+  [[ "$status" -eq 0 ]]
+}
+
+@test "CI-T401 the signing and pushing scripts are refused outside their own job" {
+  update_breaks no_publish \
+    '.jobs.plan.steps[0].run = "scripts/commit-kernel-update.sh a b c d"' \
+    '.jobs.advance.steps[0].run = "scripts/commit-kernel-update.sh a b c d"' \
+    '.jobs.publish.steps[0].run = "scripts/advance-channel.sh a b origin"' \
+    '.jobs.commit.steps[0].run = "scripts/advance-channel.sh a b origin"' \
+    '.jobs.report.steps[0].run = "true\nbash scripts/advance-channel.sh a b origin"' \
+    '.jobs.advance.steps[0].run = "git push origin HEAD:master"'
+}
+
+# Every job of every real workflow, given each thing that only some jobs may
+# have, is refused unless it is exactly the job that may have it.
+@test "CI-T400 no job of a real workflow can gain a permission or a key that is not its own" {
+  local f file job grant out="$TEST_ROOT/injected.yml" bad=0 jobs=0
+  wf_need "$UPDATE"
+  local may=" ci.yml:authenticate:actions=read kernel-build.yml:confirm:actions=read"
+  may+=" kernel-build.yml:publish:pages=write kernel-build.yml:publish:id-token=write"
+  may+=" kernel-update.yml:publish:pages=write kernel-update.yml:publish:id-token=write"
+  may+=" kernel-update.yml:plan:issues=read kernel-update.yml:report:issues=write"
+  may+=" kernel-update.yml:advance:contents=write "
+  while IFS= read -r f; do
+    file=$(basename "$f")
+    while IFS= read -r job; do
+      jobs=$((jobs + 1))
+      for grant in contents=write issues=read issues=write pages=write \
+        id-token=write actions=read actions=write pull-requests=write; do
+        [[ "$may" != *" $file:$job:$grant "* ]] || continue
+        J=$job K=${grant%=*} V=${grant#*=} \
+          yq '.jobs[strenv(J)].permissions[strenv(K)] = strenv(V)' "$f" >"$out"
+        ! wf_rule_permissions_jobs "$out" "$file" >/dev/null ||
+          { echo "$file: job $job may get $grant" >&2; bad=1; }
+      done
+      for grant in KERNEL_UPDATE_SIGNING_KEY SUBSTITUTE_SIGNING_KEY GH_PAT; do
+        # the jobs with a key of their own are covered by the rows above
+        case "$file:$job:$grant" in
+          kernel-build.yml:publish:SUBSTITUTE_SIGNING_KEY) continue ;;
+          kernel-update.yml:publish:SUBSTITUTE_SIGNING_KEY) continue ;;
+          kernel-update.yml:commit:KERNEL_UPDATE_SIGNING_KEY) continue ;;
+        esac
+        J=$job V="\${{ secrets.$grant }}" \
+          yq '.jobs[strenv(J)].steps += [{"run": "true", "env": {"K": strenv(V)}}]' "$f" >"$out"
+        ! wf_rule_secrets "$out" "$file" >/dev/null ||
+          { echo "$file: job $job may use $grant" >&2; bad=1; }
+      done
+    done < <(wf_jq "$f" '.jobs | keys[]')
+  done < <(wf_real "$WF_DIR")
+  ((jobs >= 16))
+  [[ "$bad" -eq 0 ]]
+}
+
 # ---------------------------------------------------------- kernel-build.yml
 
 # step_of JOB JQ_FILTER: index of the only step of JOB in kernel-build.yml that
@@ -739,6 +882,7 @@ YML
       scripts/lib/build-cores.sh \
       scripts/lib/kernel-release.sh \
       scripts/export-kernel.sh \
+      scripts/wait-for-artifact.sh \
       scripts/lib/export-nar.scm \
       .github/workflows/kernel-build.yml; do
       wf_path_runs "$KBUILD" "$event" "$p" || { echo "$event: $p does not start it" >&2; bad=1; }
@@ -985,4 +1129,86 @@ assert_key_gone() {
     and ([.steps[].uses // empty] | length > 0 and all(.[]; startswith("actions/")))')" == true ]]
   run ! command grep -qE 'verify\.sh|guix[[:space:]]+build|export-kernel\.sh' \
     <<<"$(wf_jq "$KBUILD" '.jobs.publish.steps[].run // empty')"
+}
+
+# ------------------------------- the site is deployed only once it is listed
+
+# deploy_jobs: "file job" for every job of a real workflow that deploys Pages.
+deploy_jobs() {
+  local f
+  while IFS= read -r f; do
+    wf_jq "$f" --arg file "$(basename "$f")" '.jobs | to_entries[]
+      | select([.value.steps[]?.uses // ""
+                | startswith("actions/deploy-pages@")] | any)
+      | "\($file) \(.key)"'
+  done < <(wf_real "$WF_DIR")
+}
+
+WAIT_RUN='^\s*scripts/wait-for-artifact\.sh\s+github-pages\s*$'
+
+@test "CI-T400b every deploy-pages step has, right before it, the wait for the uploaded site" {
+  wf_need "$KBUILD"
+  wf_need "$UPDATE"
+  local rows file job out bad=0
+  rows=$(deploy_jobs)
+  [[ "$(sort <<<"$rows")" == $'kernel-build.yml publish\nkernel-update.yml publish' ]]
+  while read -r file job; do
+    out=$(wf_jq "$WF_DIR/$file" --arg j "$job" --arg wait "$WAIT_RUN" '
+      .jobs[$j] as $job | $job.steps as $s
+      | [$s | to_entries[] | select(.value.uses // "" | startswith("actions/deploy-pages@")) | .key] as $deploys
+      | [$s | to_entries[] | select(.value.uses // "" | startswith("actions/upload-pages-artifact@")) | .key] as $uploads
+      | $deploys[] as $d | $s[$d - 1] as $w
+      | (select($d == 0 or ($w.run // "" | test($wait) | not))
+         | "the step before the deployment does not wait for github-pages"),
+        (select($uploads | any(. < $d - 1) | not) | "the wait is not after the upload"),
+        (select($w | has("if") or has("continue-on-error"))
+         | "the wait has if: or continue-on-error"),
+        (select([$job.env, $w.env | . // {} | .[] | tostring
+                 | select(test("secrets\\.(?!GITHUB_TOKEN)"))] | length > 0)
+         | "a key reaches the wait"),
+        (select([$w.env // {} | .[] | tostring
+                 | select(test("^\\$\\{\\{\\s*(github\\.token|secrets\\.GITHUB_TOKEN)\\s*\\}\\}$"))]
+                | length == 0)
+         | "the wait does not get the token of the job"),
+        (select($job.permissions
+                != {"contents": "read", "pages": "write", "id-token": "write"})
+         | "the permissions of the job changed")')
+    [[ -z "$out" ]] || { echo "$file $job: $out" >&2; bad=1; }
+  done <<<"$rows"
+  [[ "$bad" -eq 0 ]]
+}
+
+# The real script, in the step as written, against a fake API that lists the
+# site only at the second request.
+@test "CI-T400b the wait step of each deployment waits until this run's site is listed" {
+  wf_need "$KBUILD"
+  wf_need "$UPDATE"
+  local rows file job i
+  export SIM_FIXTURES="$WF_FIXTURES/sim" SIM="$TEST_ROOT/sim" SIM_JOB=publish
+  export SIM_JOBDIR="$TEST_ROOT/job" SIM_JOB_LIMIT=1800
+  export API_SOURCE="$WF_FIXTURES/api/answers" API_ANSWERS="$TEST_ROOT/answers"
+  export API_LOG="$TEST_ROOT/api.log" API_TOKEN=expr
+  export GITHUB_RUN_ID=4242 GITHUB_API_URL=https://api.github.com
+  export BASH_ENV="$SIM_FIXTURES/bash-env"
+  export PATH="$WF_FIXTURES/api:$SIM_FIXTURES/bin:$PATH"
+  unset GH_TOKEN GITHUB_TOKEN
+  rows=$(deploy_jobs)
+  [[ -n "$rows" ]]
+  while read -r file job; do
+    rm -rf "${SIM:?}" "${SIM_JOBDIR:?}" "${API_ANSWERS:?}" \
+      "${TEST_ROOT:?}/workspace" "${TEST_ROOT:?}/runner-temp" "${TEST_ROOT:?}/record"
+    mkdir -p "$SIM" "$SIM_JOBDIR" "$API_ANSWERS"
+    echo 0 >"$SIM_JOBDIR/clock"
+    : >"$API_LOG"
+    : >"$API_ANSWERS/1.list"
+    echo 'github-pages false' >"$API_ANSWERS/2.list"
+    wf_sandbox
+    cp "$REPO_ROOT/scripts/wait-for-artifact.sh" "$WF_WS/scripts/"
+    i=$(wf_jq "$WF_DIR/$file" --arg j "$job" --arg wait "$WAIT_RUN" '
+      [.jobs[$j].steps | to_entries[] | select(.value.run // "" | test($wait)) | .key][0] // ""')
+    [[ -n "$i" ]] || { echo "$file: no wait step" >&2; return 1; }
+    wf_exec_step "$WF_DIR/$file" "$job" "$i"
+    [[ "$(wc -l <"$API_LOG")" -eq 2 ]]
+    [[ "$(cut -f2 "$API_LOG" | sort -u)" == yes ]]
+  done <<<"$rows"
 }

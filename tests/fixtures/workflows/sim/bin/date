@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# date, later by what the job has slept.
+set -euo pipefail
+real=$(PATH=${PATH//"$SIM_FIXTURES/bin:"/} command -v date)
+for arg in "$@"; do
+  case "$arg" in
+    -d* | --date*) exec "$real" "$@" ;;
+  esac
+done
+exec "$real" --date "now + $(<"$SIM_JOBDIR/clock") seconds" "$@"

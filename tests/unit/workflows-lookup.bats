@@ -38,7 +38,8 @@ variant() {
   local row file job f
   for row in kernel-build.yml:authenticate ci.yml:confirm \
     kernel-build.yml:build kernel-build.yml:publish ci.yml:unit \
-    ci.yml:integration ci.yml:slow kernel-watch.yml:kernel-watch \
+    ci.yml:integration ci.yml:slow kernel-update.yml:plan kernel-update.yml:confirm \
+    kernel-update.yml:publish kernel-update.yml:report kernel-update.yml:advance \
     other.yml:authenticate other.yml:confirm; do
     file=${row%%:*} job=${row#*:}
     f=$(variant "$file" "$job")

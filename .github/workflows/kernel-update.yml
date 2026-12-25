@@ -1,0 +1,374 @@
+# Takes a new kernel.org release to master without manual steps: see
+# openspec/specs for kernel-auto-update. master moves only in the job advance,
+# after the kernel is published. The repository variable KERNEL_UPDATE_PAUSED,
+# set to "true", stops every job.
+name: kernel-update
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kernel-update
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/master' && vars.KERNEL_UPDATE_PAUSED != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      packaged: ${{ steps.plan.outputs.packaged }}
+      status: ${{ steps.plan.outputs.status }}
+      candidates: ${{ steps.plan.outputs.candidates }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose the version
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/plan-kernel-update.sh >>"$GITHUB_OUTPUT"
+  # Unpacks and configures the new kernel: no key, and what it hands over is
+  # checked by the next job.
+  prepare:
+    needs: plan
+    if: needs.plan.outputs.candidates != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      patch: ${{ steps.prepare.outputs.patch }}
+      blocked: ${{ steps.prepare.outputs.blocked }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+          persist-credentials: false
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      # Exit 3 with blocked.txt: only a series that would lose options was
+      # left. That ends the run without a failure.
+      - name: Prepare the update
+        id: prepare
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          printf '%s\n' "$PLAN" >"$RUNNER_TEMP/plan"
+          rc=0
+          guix shell -m manifest.scm -m manifest-kernel.scm -- \
+            scripts/prepare-kernel-update.sh "$RUNNER_TEMP/plan" "$RUNNER_TEMP/update" || rc=$?
+          blocked=$RUNNER_TEMP/update/blocked.txt
+          if [[ -s "$blocked" ]]; then
+            # A random delimiter: nothing in the file can end the value.
+            end=END_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+            printf 'blocked<<%s\n%s\n%s\n' "$end" "$(<"$blocked")" "$end" >>"$GITHUB_OUTPUT"
+          fi
+          if ((rc == 0)); then
+            echo "patch=true" >>"$GITHUB_OUTPUT"
+          elif ((rc != 3)) || [[ ! -s "$blocked" ]]; then
+            exit "$rc"
+          fi
+      - name: Upload the update
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: kernel-update
+          path: ${{ runner.temp }}/update
+          retention-days: 14
+          if-no-files-found: warn
+  # The only job with the bot's key. It runs the scripts of the base commit and
+  # nothing of the new kernel; the commit is handed over, not pushed.
+  commit:
+    needs: [plan, prepare]
+    if: needs.prepare.outputs.patch == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: channel-updates
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.sign.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+          persist-credentials: false
+      - name: Download the update
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-update
+          path: ${{ runner.temp }}/update
+      - name: Check that the plan offered this version
+        id: version
+        env:
+          CANDIDATES: ${{ needs.plan.outputs.candidates }}
+        run: >-
+          scripts/offered-version.sh "$RUNNER_TEMP/update/version" "$CANDIDATES"
+          >>"$GITHUB_OUTPUT"
+      - name: Sign the update
+        id: sign
+        env:
+          SIGNING_KEY: ${{ secrets.KERNEL_UPDATE_SIGNING_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGNING_KEY" >"$key"
+          # The script and what it runs only get the file.
+          unset SIGNING_KEY
+          mkdir "$RUNNER_TEMP/bundle"
+          commit=$(scripts/commit-kernel-update.sh "$RUNNER_TEMP/update/update.patch" \
+            "$VERSION" "$key" "$RUNNER_TEMP/bundle/kernel-update.bundle")
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+      - name: Upload the commit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: kernel-update-commit
+          path: ${{ runner.temp }}/bundle/kernel-update.bundle
+          retention-days: 14
+          if-no-files-found: error
+  test:
+    needs: [plan, commit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create the local keyring branch
+        run: git fetch origin keyring:keyring
+      - name: Download the commit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-update-commit
+          path: ${{ runner.temp }}/bundle
+      - name: Check out the commit
+        env:
+          COMMIT: ${{ needs.commit.outputs.commit }}
+        run: scripts/checkout-kernel-update.sh "$RUNNER_TEMP/bundle/kernel-update.bundle" "$COMMIT"
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Run the test stages
+        env:
+          BATS_TEST_TIMEOUT: 900
+          VERIFY_RESULTS_DIR: ${{ runner.temp }}/verify-results
+        run: scripts/verify.sh --from unit --to slow
+      - name: Upload the stage results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: verify-kernel-update-test
+          path: ${{ runner.temp }}/verify-results
+          if-no-files-found: warn
+  # Compiles the kernel and boots it: nothing is taken from an earlier build.
+  build:
+    needs: [plan, commit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+          persist-credentials: false
+      - name: Download the commit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-update-commit
+          path: ${{ runner.temp }}/bundle
+      - name: Check out the commit
+        env:
+          COMMIT: ${{ needs.commit.outputs.commit }}
+        run: scripts/checkout-kernel-update.sh "$RUNNER_TEMP/bundle/kernel-update.bundle" "$COMMIT"
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Build the kernel and check it
+        env:
+          VERIFY_RESULTS_DIR: ${{ runner.temp }}/verify-results
+        run: scripts/verify.sh --from build --to post-build
+      # Hosted runners have no KVM, so the guest is emulated.
+      - name: Boot the kernel
+        env:
+          VM_A_ACCEL: tcg
+        run: |
+          out=$(guix build -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd)
+          guix shell -m manifest.scm -- scripts/vm/run-level-a.sh --kernel-out "$out"
+      - name: Export the kernel
+        run: scripts/export-kernel.sh "$RUNNER_TEMP/kernel"
+      - name: Upload the kernel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: kernel
+          path: ${{ runner.temp }}/kernel
+          retention-days: 14
+          if-no-files-found: error
+      - name: Upload the stage results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: verify-kernel-update-build
+          path: ${{ runner.temp }}/verify-results
+          if-no-files-found: warn
+  # A second build of the kernel must give the same hash.
+  confirm:
+    needs: [plan, commit, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      nar_hash: ${{ steps.confirm.outputs.nar_hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+          persist-credentials: false
+      - name: Download the commit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-update-commit
+          path: ${{ runner.temp }}/bundle
+      - name: Check out the commit
+        env:
+          COMMIT: ${{ needs.commit.outputs.commit }}
+        run: scripts/checkout-kernel-update.sh "$RUNNER_TEMP/bundle/kernel-update.bundle" "$COMMIT"
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Download the kernel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel
+          path: ${{ runner.temp }}/kernel
+      - name: Confirm the kernel's hash
+        id: confirm
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.commit.outputs.commit }}
+        run: >-
+          scripts/confirm-kernel.sh "$RUNNER_TEMP/kernel/kernel.json" "$COMMIT"
+          https://horellana.github.io/thinkpad-p14s-gen1-amd >>"$GITHUB_OUTPUT"
+  publish:
+    needs: [plan, commit, test, build, confirm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: substitutes
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    # A deployment replaces the whole site, keeping kernels of the live one.
+    concurrency:
+      group: kernel-substitute-site
+      cancel-in-progress: false
+    outputs:
+      store_path: ${{ steps.kernel.outputs.store_path }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create the local keyring branch
+        run: git fetch origin keyring:keyring
+      - name: Download the commit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-update-commit
+          path: ${{ runner.temp }}/bundle
+      - name: Check out the commit
+        env:
+          COMMIT: ${{ needs.commit.outputs.commit }}
+        run: scripts/checkout-kernel-update.sh "$RUNNER_TEMP/bundle/kernel-update.bundle" "$COMMIT"
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Authenticate the channel
+        run: scripts/authenticate-channel.sh
+      - name: Download the kernel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel
+          path: ${{ runner.temp }}/kernel
+      - name: Sign the kernel and lay out the site
+        env:
+          SIGNING_KEY: ${{ secrets.SUBSTITUTE_SIGNING_KEY }}
+          SUBSTITUTE_CONFIRMED_HASH: ${{ needs.confirm.outputs.nar_hash }}
+        run: |
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGNING_KEY" >"$key"
+          # The script and what it runs only get the file.
+          unset SIGNING_KEY
+          scripts/make-substitute-site.sh "$RUNNER_TEMP/kernel" "$key" "$RUNNER_TEMP/site" \
+            https://horellana.github.io/thinkpad-p14s-gen1-amd
+      # The script above refused any path but the one this commit builds.
+      - name: Name the signed kernel
+        id: kernel
+        run: |
+          path=$(jq -r .store_path "$RUNNER_TEMP/kernel/kernel.json")
+          echo "store_path=$path" >>"$GITHUB_OUTPUT"
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+      - name: Wait for the uploaded site to be listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/wait-for-artifact.sh github-pages
+      - name: Deploy the site
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  # The only job that changes the repository: a fast-forward of master.
+  advance:
+    needs: [plan, prepare, commit, test, build, confirm, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.base }}
+      - name: Download the commit
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-update-commit
+          path: ${{ runner.temp }}/bundle
+      - name: Wait until the site offers the kernel
+        env:
+          STORE_PATH: ${{ needs.publish.outputs.store_path }}
+          NAR_HASH: ${{ needs.confirm.outputs.nar_hash }}
+        run: >-
+          scripts/wait-for-narinfo.sh https://horellana.github.io/thinkpad-p14s-gen1-amd
+          "$STORE_PATH" "$NAR_HASH"
+      - name: Advance master
+        env:
+          COMMIT: ${{ needs.commit.outputs.commit }}
+        run: scripts/advance-channel.sh "$RUNNER_TEMP/bundle/kernel-update.bundle" "$COMMIT" origin
+  report:
+    needs: [plan, prepare, commit, test, build, confirm, publish, advance]
+    if: always() && github.ref == 'refs/heads/master' && vars.KERNEL_UPDATE_PAUSED != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.base || github.sha }}
+          persist-credentials: false
+      - name: Open or close the issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: scripts/report-kernel-run.sh

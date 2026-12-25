@@ -42,13 +42,18 @@ release candidates or move to an older series.
 - **WHEN** 7.3 is marked end of life or no longer listed and 7.4 is stable
 - **THEN** the next update is to 7.4
 
+#### Scenario: New series fails
+- **WHEN** the update to 7.4.1 failed and 7.3.13 is released
+- **THEN** 7.3.13 is taken, and 7.4.1 is tried again when no release of 7.3 is pending
+
 ### Requirement: A series that would lose an option stops
 
-CI SHALL NOT move to a series in which an option enabled today is missing or disabled,
-unless the repository lists that option as one that may be lost.
+CI SHALL NOT move to a series in which an option that the repository's defconfig
+sets to `y` or `m` is missing or disabled, unless the repository lists that option
+as one that may be lost.
 
 #### Scenario: Option disappears
-- **WHEN** the new series no longer has an option that the current kernel enables
+- **WHEN** the new series no longer has an option that the configuration enables
 - **THEN** the series is not taken, an issue lists the lost options, and releases of the packaged series are still taken
 
 #### Scenario: Loss accepted
