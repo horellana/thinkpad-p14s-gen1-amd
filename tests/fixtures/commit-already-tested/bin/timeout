@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Stand-in for timeout(1): records the requested duration and command in
+# $TIMEOUT_CALLS, then runs the real one ($REAL_TIMEOUT) with a few seconds,
+# so that a hanging command is cut off quickly in tests.
+set -euo pipefail
+
+options=()
+while [[ "${1:-}" == -* ]]; do
+  case "$1" in
+    -k | -s | --kill-after | --signal)
+      options+=("$1" "$2")
+      shift 2
+      ;;
+    *)
+      options+=("$1")
+      shift
+      ;;
+  esac
+done
+printf '%s\n' "$*" >>"${TIMEOUT_CALLS:?timeout stub: TIMEOUT_CALLS is not set}"
+shift
+exec "${REAL_TIMEOUT:?timeout stub: REAL_TIMEOUT is not set}" "${options[@]}" 3 "$@"

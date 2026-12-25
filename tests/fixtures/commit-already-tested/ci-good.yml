@@ -1,0 +1,49 @@
+# The shape .github/workflows/ci.yml must have for the lookup of earlier runs
+# (tests/unit/workflows-skip.bats derives broken variants from this file).
+name: ci
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  authenticate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.lookup.outputs.tested }}
+    steps:
+      - name: Authenticate the channel
+        run: scripts/authenticate-channel.sh
+      - id: lookup
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tested=$(scripts/commit-already-tested.sh ci.yml "$GITHUB_SHA")" >>"$GITHUB_OUTPUT"
+  unit:
+    needs: authenticate
+    if: needs.authenticate.outputs.tested != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: scripts/verify.sh --from unit --to unit
+  integration:
+    needs: authenticate
+    if: needs.authenticate.outputs.tested != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: scripts/verify.sh --from integration --to integration
+  slow:
+    needs: authenticate
+    if: needs.authenticate.outputs.tested != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - run: scripts/verify.sh --from slow --to slow
