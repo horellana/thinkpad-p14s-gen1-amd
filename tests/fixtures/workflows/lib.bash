@@ -9,11 +9,12 @@
 #
 # Every wf_rule_* function takes FILE [NAME]: it prints one line per violation,
 # prefixed with NAME (default: the basename of FILE), and returns 1 when there
-# is any. NAME also decides the exceptions. A job
-# called kernel-watch in a file called kernel-watch.yml may have issues: write.
-# A job called publish in a file called kernel-build.yml may have pages: write
-# and id-token: write, use the environment substitutes and hold the signing key
-# (see wf_rule_secrets).
+# is any. NAME also decides the exceptions. A job called publish in a file
+# called kernel-build.yml or kernel-update.yml may have pages: write and
+# id-token: write, use the environment substitutes and hold the substitute key.
+# In kernel-update.yml, moreover, the job plan may have issues: read, report
+# issues: write and advance contents: write, and the job commit uses the
+# environment channel-updates and holds the bot's key (see wf_rule_secrets).
 WF_FIXTURES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Directory of the real workflows; WF_DIR overrides it.
 WF_DIR="${WF_DIR:-$REPO_ROOT/.github/workflows}"
@@ -53,13 +54,25 @@ wf_rule_permissions_top() {
   _wf_report "${2:-$(basename "$1")}" "$out"
 }
 
-# Jobs grant nothing beyond contents: read, except issues: write on the
-# kernel-watch job of kernel-watch.yml, pages: write and id-token: write on the
-# publish job of kernel-build.yml, and actions: read on the jobs that look up
-# earlier runs: authenticate in ci.yml and confirm in kernel-build.yml.
+# Jobs grant nothing beyond contents: read, except: pages: write and id-token:
+# write on the publish job of kernel-build.yml and kernel-update.yml; actions:
+# read on the jobs that look up earlier runs (authenticate in ci.yml, confirm in
+# kernel-build.yml); and in kernel-update.yml issues: read on plan, issues:
+# write on report and contents: write on advance.
 wf_rule_permissions_jobs() {
   local name=${2:-$(basename "$1")} out
   out=$(wf_jq "$1" --arg file "$name" '
+    def excepted($j; $key; $value):
+      [$file, $j, $key, $value] | IN(
+        ["ci.yml", "authenticate", "actions", "read"],
+        ["kernel-build.yml", "confirm", "actions", "read"],
+        ["kernel-build.yml", "publish", "pages", "write"],
+        ["kernel-build.yml", "publish", "id-token", "write"],
+        ["kernel-update.yml", "publish", "pages", "write"],
+        ["kernel-update.yml", "publish", "id-token", "write"],
+        ["kernel-update.yml", "plan", "issues", "read"],
+        ["kernel-update.yml", "report", "issues", "write"],
+        ["kernel-update.yml", "advance", "contents", "write"]);
     .jobs | to_entries[] | .key as $j
     | select(.value | has("permissions"))
     | .value.permissions as $p
@@ -68,14 +81,7 @@ wf_rule_permissions_jobs() {
       else $p | to_entries[]
         | select(.value != "none"
                  and (.key == "contents" and .value == "read" | not)
-                 and ($file == "kernel-watch.yml" and $j == "kernel-watch"
-                      and .key == "issues" and .value == "write" | not)
-                 and (($file == "ci.yml" and $j == "authenticate"
-                       or $file == "kernel-build.yml" and $j == "confirm")
-                      and .key == "actions" and .value == "read" | not)
-                 and ($file == "kernel-build.yml" and $j == "publish"
-                      and (.key == "pages" or .key == "id-token")
-                      and .value == "write" | not))
+                 and (excepted($j; .key; .value) | not))
         | "job \($j): permissions grant \(.key): \(.value)"
       end') || return 1
   _wf_report "$name" "$out"
@@ -147,58 +153,84 @@ JQ
   wf_json "$1" | jq -c "$program"
 }
 
-# Only secrets.GITHUB_TOKEN, and no secrets: inherit. The one exception: in
-# kernel-build.yml, one step of the publish job may hold exactly
-# ${{ secrets.SUBSTITUTE_SIGNING_KEY }} in its env:.
+# The only jobs that may hold a secret: the file and job, the secret and the
+# environment that keeps it.
+WF_KEY_JOBS='[
+  {"file": "kernel-build.yml", "job": "publish",
+   "secret": "SUBSTITUTE_SIGNING_KEY", "environment": "substitutes"},
+  {"file": "kernel-update.yml", "job": "publish",
+   "secret": "SUBSTITUTE_SIGNING_KEY", "environment": "substitutes"},
+  {"file": "kernel-update.yml", "job": "commit",
+   "secret": "KERNEL_UPDATE_SIGNING_KEY", "environment": "channel-updates"}]'
+
+# Only secrets.GITHUB_TOKEN, and no secrets: inherit. The exceptions are those
+# of WF_KEY_JOBS: one step of that job may hold exactly
+# ${{ secrets.<its secret> }} in its env:.
 wf_rule_secrets() {
   local name=${2:-$(basename "$1")} refs out
   refs=$(wf_secret_refs "$1") || return 1
-  out=$(wf_jq "$1" --arg file "$name" --argjson refs "$refs" '
+  out=$(wf_jq "$1" --arg file "$name" --argjson refs "$refs" \
+    --argjson keys "$WF_KEY_JOBS" '
     def allowed:
-      $file == "kernel-build.yml"
-      and (.path | length) == 6
-      and .path[0] == "jobs" and .path[1] == "publish"
-      and .path[2] == "steps" and .path[4] == "env"
-      and (.value | test("^\\$\\{\\{\\s*secrets\\.SUBSTITUTE_SIGNING_KEY\\s*\\}\\}$"));
+      . as $ref
+      | ($ref.path | length) == 6
+      and $ref.path[0] == "jobs" and $ref.path[2] == "steps"
+      and $ref.path[4] == "env"
+      and any($keys[];
+        .file == $file and .job == $ref.path[1]
+        and (.secret as $s | $ref.value
+             | test("^\\$\\{\\{\\s*secrets\\.\($s)\\s*\\}\\}$")));
     ($refs[] | select(allowed | not)
       | "\(.path | map(tostring) | join(".")): uses \(.expr)"),
-    ([$refs[] | select(allowed) | .path[3]] | unique
-      | select(length > 1)
-      | "more than one step of job publish holds the signing key"),
+    ([$refs[] | select(allowed) | {job: .path[1], step: .path[3]}]
+      | group_by(.job)[]
+      | select([.[].step] | unique | length > 1)
+      | "more than one step of job \(.[0].job) holds the signing key"),
     (.jobs | to_entries[] | select(.value.secrets == "inherit")
       | "job \(.key): secrets: inherit")') || return 1
   _wf_report "$name" "$out"
 }
 
-# No job has an environment, except publish in kernel-build.yml, which may use
-# "substitutes" and must use it when it names the signing key.
+# No job has an environment, except those of WF_KEY_JOBS, which may use theirs
+# and must use it when they name their key.
 wf_rule_environment() {
   local name=${2:-$(basename "$1")} refs out
   refs=$(wf_secret_refs "$1") || return 1
-  out=$(wf_jq "$1" --arg file "$name" --argjson refs "$refs" '
+  out=$(wf_jq "$1" --arg file "$name" --argjson refs "$refs" \
+    --argjson keys "$WF_KEY_JOBS" '
     .jobs | to_entries[] | .key as $j
-    | ($file == "kernel-build.yml" and $j == "publish") as $publish
+    | first(($keys[] | select(.file == $file and .job == $j)), null) as $key
     | if .value | has("environment") then
         .value.environment as $e
         | (if ($e | type) == "object" then $e.name else $e end) as $n
-        | select($publish and $n == "substitutes" | not)
+        | select($key == null or $n != $key.environment)
         | "job \($j): environment \($e | tojson) is not allowed"
       else
-        select($publish and any($refs[];
+        select($key != null and any($refs[];
           .path[0] == "jobs" and .path[1] == $j
-          and (.expr | test("SUBSTITUTE_SIGNING_KEY"; "i"))))
-        | "job \($j): uses the signing key without environment substitutes"
+          and (.expr | ascii_upcase | contains($key.secret))))
+        | "job \($j): uses the signing key without environment \($key.environment)"
       end') || return 1
   _wf_report "$name" "$out"
 }
 
-# No run: step publishes or merges anything.
+# No run: step publishes or merges anything. The two scripts that sign a commit
+# and push it are run by their own job of kernel-update.yml only.
 wf_rule_no_publish() {
-  local out
+  local name=${2:-$(basename "$1")} out scripts
   out=$(wf_jq "$1" '.jobs[].steps[]?.run // empty' |
     command grep -E '(^|[^[:alnum:]_./-])(git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(push|commit|tag|merge)|gh[[:space:]]+pr[[:space:]]+merge|gh[[:space:]]+release[[:space:]]+create)([^[:alnum:]_-]|$)' |
     sed 's/^[[:space:]]*/forbidden command in run: /' || true)
-  _wf_report "${2:-$(basename "$1")}" "$out"
+  scripts=$(wf_jq "$1" --arg file "$name" '
+    .jobs | to_entries[] | .key as $j
+    | .value.steps[]?.run // empty
+    | . as $run
+    | (["commit-kernel-update", "commit"], ["advance-channel", "advance"])
+      as [$script, $owner]
+    | select($run | contains($script))
+    | select($file == "kernel-update.yml" and $j == $owner | not)
+    | "job \($j): runs \($script).sh"') || return 1
+  _wf_report "$name" "$out${out:+${scripts:+$'\n'}}$scripts"
 }
 
 wf_rule_actionlint() {
@@ -242,7 +274,7 @@ wf_real() {
 # known or not, passes every rule.
 wf_check_dir() {
   local f rc=0
-  for f in ci.yml kernel-watch.yml build-spike.yml kernel-build.yml; do
+  for f in ci.yml kernel-update.yml build-spike.yml kernel-build.yml; do
     wf_need "$1/$f" || rc=1
   done
   while IFS= read -r f; do

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# gh needs a token, then keeps the issues like the report tests' stub;
+# `gh api` answers with the run's artifacts.
+[[ "${1:-}" != api ]] || exec "$SIM_FIXTURES/../api/gh" "$@"
+[[ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]] || {
+  echo "gh: no token: set GH_TOKEN" >&2
+  exit 4
+}
+exec "$SIM_GH" "$@"

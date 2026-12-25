@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Stub for the GitHub CLI used by report-kernel-update.sh: `gh issue list`,
-# `create` and `close`, with the author of every issue.  The shared stub
-# (tests/stubs/gh) has neither authors nor close.
+# `create` and `close`, with the author of every issue.
 #
 # Every call is logged by stub_log ("gh <args>" in $STUB_LOG).
 # State file $GH_STUB_ISSUES: one issue per line, tab-separated

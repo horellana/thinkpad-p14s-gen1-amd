@@ -4,6 +4,9 @@
 # old.config, NEW is derived from it in each test, and before.defconfig sets
 # every option of OLD except the INTERNAL ones.
 
+# status and output are set by run in the helpers of the same test.
+# shellcheck disable=SC2030,SC2031
+
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -217,18 +220,38 @@ assert_refused_input() {
   done
 }
 
-@test "CI-T359 the committed list accepts exactly the two Binder options and VME_BUS" {
+# assert_list_usable FILE: the three committed entries are there, and every line
+# is a comment, blank or one option.
+assert_list_usable() {
+  local name
+  run command grep -vE '^([[:space:]]*(#.*)?|CONFIG_[A-Za-z0-9_]+)$' "$1"
+  [[ "$status" -eq 1 ]] || { echo "malformed in $1: $output"; return 1; }
+  for name in ANDROID_BINDER_IPC ANDROID_BINDERFS VME_BUS; do
+    command grep -qx "CONFIG_$name" "$1" || { echo "no CONFIG_$name in $1"; return 1; }
+  done
+}
+
+@test "CI-T359 the committed list accepts the two Binder options and VME_BUS, and may gain entries" {
   local list="$REPO_ROOT/ci/accepted-lost-options.txt"
   [[ -f "$list" ]]
-  [[ "$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$list" | sort)" == \
-    $'CONFIG_ANDROID_BINDERFS\nCONFIG_ANDROID_BINDER_IPC\nCONFIG_VME_BUS' ]]
+  assert_list_usable "$list"
+  gone ANDROID_BINDER_IPC ANDROID_BINDERFS VME_BUS
 
   cp "$list" "$ACCEPTED"
-  gone ANDROID_BINDER_IPC ANDROID_BINDERFS VME_BUS BUILTIN_GONE
   compare
-  assert_report 3 \
+  assert_report 0 \
     "accepted CONFIG_ANDROID_BINDERFS gone" \
     "accepted CONFIG_ANDROID_BINDER_IPC gone" \
-    "accepted CONFIG_VME_BUS gone" \
-    "lost CONFIG_BUILTIN_GONE gone"
+    "accepted CONFIG_VME_BUS gone"
+
+  # an entry added as the file says, for a later series
+  printf '\n# Not used here.\nCONFIG_BUILTIN_GONE\n' >>"$ACCEPTED"
+  assert_list_usable "$ACCEPTED"
+  gone BUILTIN_GONE
+  compare
+  assert_report 0 \
+    "accepted CONFIG_ANDROID_BINDERFS gone" \
+    "accepted CONFIG_ANDROID_BINDER_IPC gone" \
+    "accepted CONFIG_BUILTIN_GONE gone" \
+    "accepted CONFIG_VME_BUS gone"
 }

@@ -184,7 +184,7 @@ refused_blocked_file() {
 @test "CI-T385 the issue says that the packaged series is end of life" {
   stopped 7.4.1 ended
   local body
-  body=$(body_of "linux 7.4.1 update stopped")
+  body=$(body_of "linux 7.4.1 update stopped (packaged series ended)")
   echo "body: $body"
   [[ "${body,,}" == *"end of life"* ]]
   [[ "${body,,}" != *"not listed"* ]]
@@ -193,7 +193,7 @@ refused_blocked_file() {
 @test "CI-T385 the issue says that the packaged series is not listed" {
   stopped 7.4.1 unlisted
   local body
-  body=$(body_of "linux 7.4.1 update stopped")
+  body=$(body_of "linux 7.4.1 update stopped (packaged series not listed)")
   echo "body: $body"
   [[ "${body,,}" == *"not listed"* ]]
 }
@@ -201,7 +201,7 @@ refused_blocked_file() {
 @test "CI-T385 the issue of a blocked series says it too, and a maintained series is not called ended" {
   stopped 7.4.1 ended prepare "$(lost_file 'CONFIG_ALPHA gone')"
   local body
-  body=$(body_of "linux series 7.4 update stopped")
+  body=$(body_of "linux series 7.4 update stopped (packaged series ended)")
   [[ "${body,,}" == *"end of life"* ]]
 
   stopped 7.3.12 maintained
@@ -210,6 +210,42 @@ refused_blocked_file() {
   [[ -n "$body" ]]
   [[ "${body,,}" != *"end of life"* ]]
   [[ "${body,,}" != *"not listed"* ]]
+}
+
+@test "CI-T383 an open issue whose title only resembles the one to open does not suppress it" {
+  add_issue open 1 "linux 7.3.12 update stopped again"
+  add_issue open 2 "re: linux 7.3.12 update stopped"
+  add_issue open 3 "linux 7.3.120 update stopped"
+  add_issue open 4 "linux 7x3x12 update stopped"
+  add_issue open 5 "linux series 7.4 update stopped (old)"
+  stopped 7.3.12
+  [[ "$(issue_count)" -eq 6 ]]
+  stopped 7.4.1 maintained prepare "$(lost_file 'CONFIG_ALPHA gone')"
+  [[ "$(issue_count)" -eq 7 ]]
+}
+
+# escalates ARGS...: the report of one failure, maintained first: a change of the
+# packaged series' state opens one more issue, once for each state.
+escalates() { # TITLE VERSION [STEP [LOST_FILE]]
+  local title=$1 version=$2 step=${3:-build} lost=${4:-} state
+  : >"$GH_STUB_ISSUES"
+  for state in maintained ended ended unlisted unlisted maintained ended; do
+    stopped "$version" "$state" "$step" "$lost"
+  done
+  [[ "$(titles)" == "$title"$'\n'"$title (packaged series ended)"$'\n'"$title (packaged series not listed)" ]]
+  [[ "$(numbers open)" == "1 2 3" ]]
+}
+
+@test "CI-T385 a series that ends or leaves the list is told although an earlier issue is open" {
+  escalates "linux 7.3.12 update stopped" 7.3.12
+  escalates "linux series 7.4 update stopped" 7.4.1 prepare "$(lost_file 'CONFIG_ALPHA gone')"
+}
+
+@test "CI-T385 the title of a failed check never has a suffix" {
+  stopped - maintained plan
+  stopped - ended plan
+  stopped - unlisted plan
+  [[ "$(titles)" == "linux update check failed" ]]
 }
 
 # ---------------------------------------------------------------- resolved
@@ -272,6 +308,18 @@ refused_blocked_file() {
   resolved 7.3.12
   [[ "$(numbers open)" == 2 ]]
   [[ "$(issue_count)" -eq 2 ]]
+}
+
+@test "CI-T386 issues with a suffix are closed by the same version rules" {
+  add_issue open 1 "linux 7.3.11 update stopped (packaged series ended)"
+  add_issue open 2 "linux 7.3.12 update stopped (packaged series not listed)"
+  add_issue open 3 "linux series 7.3 update stopped (packaged series ended)"
+  add_issue open 4 "linux 7.3.13 update stopped (packaged series ended)"
+  add_issue open 5 "linux series 7.4 update stopped (packaged series not listed)"
+  add_issue open 6 "linux 7.3.11 update stopped (something else)"
+  resolved 7.3.12
+  [[ "$(numbers closed)" == "1 2 3" ]]
+  [[ "$(numbers open)" == "4 5 6" ]]
 }
 
 # ---------------------------------------------------------------- authors
@@ -397,6 +445,20 @@ fill_issues() {
   [[ "$(issue_count)" -eq 41 ]]
 }
 
+@test "CI-T389 a very long issue list still finds the matching issue, every time" {
+  # Far more than a pipe holds, the match first: a reader that stops at the
+  # match must not fail the writer and so open a duplicate.
+  add_issue open 1 "linux 7.3.12 update stopped"
+  awk -v bot="$BOT" 'BEGIN { pad = sprintf("%100s", ""); gsub(/ /, "x", pad)
+    for (n = 2; n <= 3001; n++) printf "open\t%d\tfiller %d %s\t%s\t\n", n, n, pad, bot }' \
+    >>"$GH_STUB_ISSUES"
+  (($(wc -c <"$GH_STUB_ISSUES") > 200000))
+  for _ in 1 2 3 4 5; do
+    stopped 7.3.12 >/dev/null
+  done
+  [[ "$(issue_count)" -eq 3001 ]]
+}
+
 @test "CI-T389 an issue beyond the first 30 is closed and listed as failed" {
   fill_issues
   add_issue open 41 "linux 7.3.12 update stopped"
@@ -423,6 +485,17 @@ fill_issues() {
   [[ "$status" -eq 0 ]]
   [[ "$(sort <<<"$output")" == $'7.3.12\n7.4.1\n7.6' ]]
   [[ "$(gh_writes)" -eq 0 ]]
+}
+
+@test "CI-T389 failed prints the versions of issues with a suffix too" {
+  add_issue open 1 "linux 7.3.12 update stopped (packaged series ended)"
+  add_issue open 2 "linux 7.4.1 update stopped (packaged series not listed)"
+  add_issue open 3 "linux series 7.5 update stopped (packaged series ended)"
+  add_issue open 4 "linux 7.4.2 update stopped (something else)"
+  add_issue closed 5 "linux 7.4.3 update stopped (packaged series ended)"
+  report failed
+  [[ "$status" -eq 0 ]]
+  [[ "$(sort <<<"$output")" == $'7.3.12\n7.4.1' ]]
 }
 
 @test "CI-T389 failed prints nothing when no version failed" {

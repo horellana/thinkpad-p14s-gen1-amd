@@ -138,16 +138,25 @@ check_hash_path() {
         | test("^\\$\\{\\{\\s*needs\\.confirm\\.outputs\\.nar_hash\\s*\\}\\}$")] == [true]'
 }
 
-# only_one_mention DIR: one line of all workflows, comments aside, names the
-# variable.
+# only_one_mention DIR: only the two workflows that publish name the variable,
+# each on one line, comments aside.
 only_one_mention() {
-  local count
-  count=$(command grep -rh SUBSTITUTE_CONFIRMED_HASH "$1" |
-    command grep -vc '^[[:space:]]*#' || true)
-  [[ "$count" -eq 1 ]] || {
-    echo "$1: $count lines name SUBSTITUTE_CONFIRMED_HASH, want 1" >&2
-    return 1
-  }
+  local f count total=0
+  while IFS= read -r f; do
+    count=$(command grep -v '^[[:space:]]*#' "$f" |
+      command grep -c SUBSTITUTE_CONFIRMED_HASH || true)
+    ((count > 0)) || continue
+    case ${f##*/} in
+      kernel-build.yml | kernel-update.yml) ;;
+      *) echo "$f: names SUBSTITUTE_CONFIRMED_HASH" >&2; return 1 ;;
+    esac
+    [[ "$count" -eq 1 ]] || {
+      echo "$f: $count lines name SUBSTITUTE_CONFIRMED_HASH, want 1" >&2
+      return 1
+    }
+    total=$((total + 1))
+  done < <(wf_real "$1")
+  ((total > 0)) || { echo "$1: nothing names SUBSTITUTE_CONFIRMED_HASH" >&2; return 1; }
 }
 
 # run_confirm_step FILE SCRIPT_STATUS: run the step "confirm" in the sandbox,
@@ -276,6 +285,9 @@ runs_for_the_script() {
   yq '.jobs.build.env.SUBSTITUTE_CONFIRMED_HASH = "x"' "$SAMPLE" >"$d/other.yml"
   run ! only_one_mention "$d"
   echo 'run: echo "SUBSTITUTE_CONFIRMED_HASH=x" >>"$GITHUB_ENV"' >"$d/other.yml"
+  run ! only_one_mention "$d"
+  rm "$d/other.yml"
+  echo 'run: echo "SUBSTITUTE_CONFIRMED_HASH=x" >>"$GITHUB_ENV"' >>"$d/kernel-build.yml"
   run ! only_one_mention "$d"
 
   assert_check check_hash_path \

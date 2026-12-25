@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# curl for the artifact list of the API.
+set -euo pipefail
+# shellcheck source=tests/fixtures/workflows/api/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
+out='' write='' fail=0 max='' url='' token=no
+header() {
+  [[ "${1,,}" != authorization:* || "$1" != *" $API_TOKEN" ]] || token=yes
+}
+while (($# > 0)); do
+  arg=$1
+  shift
+  case "$arg" in
+    --*=*) set -- "${arg%%=*}" "${arg#*=}" "$@" ;;
+    --output) out=$1; shift ;;
+    --write-out) write=$1; shift ;;
+    --fail | --fail-with-body) fail=1 ;;
+    --max-time) max=$1; shift ;;
+    --header) header "$1"; shift ;;
+    --url) url=$1; shift ;;
+    --connect-timeout | --max-filesize | --proto | --retry | --retry-delay | --retry-max-time | --user-agent) shift ;;
+    --*) ;;
+    -?*)
+      rest=${arg#-}
+      while [[ -n "$rest" ]]; do
+        c=${rest:0:1}
+        rest=${rest:1}
+        case "$c" in
+          f) fail=1 ;;
+          o | w | m | H | A)
+            value=$rest
+            rest=''
+            [[ -n "$value" ]] || { value=$1; shift; }
+            case "$c" in
+              o) out=$value ;;
+              w) write=$value ;;
+              m) max=$value ;;
+              H) header "$value" ;;
+            esac
+            ;;
+        esac
+      done
+      ;;
+    *) url=$arg ;;
+  esac
+done
+[[ "$url" == https://api.github.com/* ]] || { echo "curl stub: not the API: $url" >&2; exit 6; }
+limit=$(api_limit "${max%.*}")
+rc=0
+body=$(api_request "$limit" "$token" "${url#https://api.github.com/}") || rc=$?
+((rc != 2)) || exit 28
+code=200 status=0
+((rc == 0)) || code=503
+if ((rc != 0 && fail)); then
+  status=22
+  body=''
+fi
+if [[ -n "$out" ]]; then
+  [[ "$out" == /dev/null ]] || printf '%s' "$body" >"$out"
+elif [[ -n "$body" ]]; then
+  printf '%s\n' "$body"
+fi
+if [[ -n "$write" ]]; then
+  write=${write//'%{http_code}'/$code}
+  printf '%b' "$write"
+fi
+exit "$status"

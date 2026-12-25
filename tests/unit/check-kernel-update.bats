@@ -473,6 +473,69 @@ assert_nothing_escaped() {
   done
 }
 
+# series_defconfig SED_OR_LINE...: patch "defconfig" of a correct update to 7.4
+# whose defconfig is then edited by the given command.
+series_defconfig() {
+  kp_begin
+  kp_bump 7.4
+  "$@" "$KP_SCRATCH/$KP_DEFCONFIG"
+  kp_end defconfig
+}
+
+add_line() { printf '%s\n' "$1" >>"$2"; } # LINE FILE
+
+@test "CI-T368 a series change may remove lines, keep text values and set numbers" {
+  # removed, as 7.4 removes an option that is now implied; a text value too
+  series_defconfig sed -i -e '/^CONFIG_BLK_DEV_NVME=y$/d' -e '/^CONFIG_LSM=/d'
+  assert_passes defconfig 7.4 "$KP_TREE"
+  # an unchanged text value on another line of the file
+  # shellcheck disable=SC2016 # a sed script, not a shell expansion
+  series_defconfig sed -i -e '/^CONFIG_LOCALVERSION=/{h;d}' -e '${p;x}'
+  assert_passes defconfig 7.4 "$KP_TREE"
+
+  local line
+  for line in CONFIG_NEW=y CONFIG_NEW=m CONFIG_NEW=0 CONFIG_NEW=131072 \
+    CONFIG_NEW=0x0 CONFIG_NEW=0xffffffff81000000 CONFIG_NEW=0xC0DE \
+    '# CONFIG_NEW is not set'; do
+    series_defconfig add_line "$line"
+    echo "added line: $line"
+    assert_passes defconfig 7.4 "$KP_TREE"
+  done
+  # a changed number
+  series_defconfig sed -i 's/^CONFIG_PHYSICAL_ALIGN=.*/CONFIG_PHYSICAL_ALIGN=0x200000/'
+  assert_passes defconfig 7.4 "$KP_TREE"
+}
+
+@test "CI-T368 a text value that a series change adds or changes is refused" {
+  control 7.4
+  local line
+  for line in 'CONFIG_CMDLINE="init=/bin/sh"' 'CONFIG_INITRAMFS_SOURCE="/tmp/x"' \
+    'CONFIG_EXTRA_FIRMWARE="blob.bin"' 'CONFIG_NEW=""' 'CONFIG_NEW="y"' \
+    'CONFIG_NEW="64"' 'CONFIG_CMDLINE="landlock,yama"' \
+    'CONFIG_CMDLINE="x CONFIG_BLK_DEV_NVME=y"'; do
+    series_defconfig add_line "$line"
+    echo "added line: $line"
+    assert_refused defconfig 7.4
+  done
+  series_defconfig sed -i 's/^CONFIG_LSM=.*/CONFIG_LSM="yama"/'
+  assert_refused defconfig 7.4
+  series_defconfig sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-p14s -x"/'
+  assert_refused defconfig 7.4
+  # in the place of a number
+  series_defconfig sed -i 's/^CONFIG_PHYSICAL_ALIGN=.*/CONFIG_PHYSICAL_ALIGN="0x1000000"/'
+  assert_refused defconfig 7.4
+}
+
+@test "CI-T368 an added value that is not y, m or a number is refused" {
+  control 7.4
+  local value
+  for value in '' n Y yes 'y ' ' y' 12abc 0x 0xZZ 1.5 text 'm # x' '64 65'; do
+    series_defconfig add_line "CONFIG_NEW=$value"
+    echo "added value: '$value'"
+    assert_refused defconfig 7.4
+  done
+}
+
 # ---- unusable patches -----------------------------------------------------
 
 @test "CI-T369 an empty or missing patch is refused" {

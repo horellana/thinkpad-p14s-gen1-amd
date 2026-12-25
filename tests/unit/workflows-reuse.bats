@@ -250,9 +250,27 @@ cache_sample() {
 
 @test "CI-T223 only the build job asks for kernels, and nothing else trusts the site" {
   wf_need "$KBUILD"
-  run rk_trust_violations "$WF_DIR" "$REPO_ROOT/ci/setup-guix.sh"
+  # kernel-update.yml publishes too, so it names the site; it is checked below.
+  local others="$TEST_ROOT/others" f
+  mkdir -p "$others"
+  while IFS= read -r f; do
+    [[ "${f##*/}" == kernel-update.yml ]] || cp "$f" "$others/"
+  done < <(wf_real "$WF_DIR")
+  run rk_trust_violations "$others" "$REPO_ROOT/ci/setup-guix.sh"
   echo "$output"
   [[ "$status" -eq 0 && -z "$output" ]]
+  if [[ -f "$WF_DIR/kernel-update.yml" ]]; then
+    run command grep -E 'reuse-kernel\.sh|substitutes\.pub|archive[[:space:]]+--authorize' \
+      "$WF_DIR/kernel-update.yml"
+    echo "$output"
+    [[ "$status" -eq 1 ]]
+    [[ "$(wf_jq "$WF_DIR/kernel-update.yml" --arg site "$RK_SITE" '
+      [ (del(.jobs) | .. | strings | select(contains($site))),
+        (.jobs | to_entries[]
+         | select(.key | IN("confirm", "publish", "advance") | not)
+         | select([.value | .. | strings | contains($site)] | any) | .key) ]
+      | length')" == 0 ]]
+  fi
   [[ "$(wf_jq "$KBUILD" '[.jobs.build.steps[].run // empty
     | select(test("reuse-kernel\\.sh"))] | length')" -ge 1 ]]
 }

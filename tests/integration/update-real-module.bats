@@ -32,8 +32,9 @@ teardown() {
   copy_repo_tree "$UL_REPO"
   [[ -f "$UL_SCM" ]]
   current=$(ul_scm_version)
-  [[ "$current" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
-  new="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+  # the first release of a series, 7.4, has no third number
+  [[ "$current" =~ ^([0-9]+\.[0-9]+)(\.([0-9]+))?$ ]]
+  new="${BASH_REMATCH[1]}.$((${BASH_REMATCH[3]:-0} + 1))"
   UL_SYMBOLS='CONFIG_DEFAULT_BAR=y' ul_make_release "$new"
   ul_write_releases "$new"
 

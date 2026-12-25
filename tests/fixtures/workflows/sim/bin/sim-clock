@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# sim-clock DURATION...: the job's clock moves on; prints the seconds. Exit 124
+# past the limit of an enclosing timeout, 99 past the job's time limit.
+set -euo pipefail
+total=0
+for arg in "$@"; do
+  [[ "$arg" =~ ^([0-9]+)(\.[0-9]+)?([smhd]?)$ ]] || exit 1
+  n=${BASH_REMATCH[1]}
+  case "${BASH_REMATCH[3]}" in
+    m) n=$((n * 60)) ;;
+    h) n=$((n * 3600)) ;;
+    d) n=$((n * 86400)) ;;
+  esac
+  total=$((total + n))
+done
+now=$(($(<"$SIM_JOBDIR/clock") + total))
+echo "$now" >"$SIM_JOBDIR/clock"
+echo . >>"$SIM_JOBDIR/sleeps"
+if ((now > SIM_JOB_LIMIT || $(wc -l <"$SIM_JOBDIR/sleeps") > 5000)); then
+  printf '%s\tjob-timeout\t\t\n' "$SIM_JOB" >>"$SIM/log"
+  echo "sim: the job ran out of time" >&2
+  exit 99
+fi
+[[ -z "${SIM_DEADLINE:-}" ]] || ((now <= SIM_DEADLINE)) || exit 124
+echo "$total"

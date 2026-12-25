@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# `gh api` for the artifact list.
+set -euo pipefail
+# shellcheck source=tests/fixtures/workflows/api/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
+[[ "${1:-}" == api ]] || { echo "gh stub: only gh api here: $*" >&2; exit 1; }
+shift
+url='' filter='' method='' fields=()
+while (($# > 0)); do
+  arg=$1
+  shift
+  case "$arg" in
+    --*=*) set -- "${arg%%=*}" "${arg#*=}" "$@" ;;
+    --jq | -q) filter=$1; shift ;;
+    --method | -X) method=$1; shift ;;
+    -f | -F | --field | --raw-field) fields+=("$1"); shift ;;
+    -H | --header | --hostname) shift ;;
+    -*) ;;
+    *) url=$arg ;;
+  esac
+done
+# as gh: fields make it a POST unless the method says otherwise
+((${#fields[@]} == 0)) || [[ "${method^^}" == GET ]] ||
+  { echo "gh: HTTP 404: POST $url" >&2; exit 1; }
+url=${url#/}
+url=${url//\{owner\}\/\{repo\}/${GITHUB_REPOSITORY:-}}
+for field in ${fields[@]+"${fields[@]}"}; do
+  [[ "$url" == *\?* ]] && url+="&$field" || url+="?$field"
+done
+[[ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]] || { echo "gh: no token: set GH_TOKEN" >&2; exit 4; }
+token=no
+[[ "${GH_TOKEN:-${GITHUB_TOKEN:-}}" != "$API_TOKEN" ]] || token=yes
+limit=$(api_limit '')
+rc=0
+body=$(api_request "$limit" "$token" "$url") || rc=$?
+if ((rc == 2)); then
+  exit 124
+elif ((rc != 0)); then
+  printf '%s\n' "$body"
+  echo "gh: HTTP error" >&2
+  exit 1
+fi
+if [[ -n "$filter" ]]; then
+  jq -r "$filter" <<<"$body"
+else
+  printf '%s\n' "$body"
+fi

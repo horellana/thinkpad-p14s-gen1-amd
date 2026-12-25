@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+exec "$SIM_FIXTURES/bin/sim-clock" "$@" >/dev/null

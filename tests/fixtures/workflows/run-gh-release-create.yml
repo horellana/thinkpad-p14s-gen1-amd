@@ -20,8 +20,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release create v1
-  kernel-watch:
+  report:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - run: echo watch
+      - run: echo report

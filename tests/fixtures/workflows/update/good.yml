@@ -1,0 +1,58 @@
+# The smallest kernel-update.yml with every exception of the workflow rules.
+name: fixture
+on:
+  schedule:
+    - cron: "17 4 * * *"
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - run: echo plan
+  commit:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: channel-updates
+    steps:
+      - name: Sign the update
+        env:
+          SIGNING_KEY: ${{ secrets.KERNEL_UPDATE_SIGNING_KEY }}
+        run: echo scripts/commit-kernel-update.sh
+  publish:
+    needs: commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: substitutes
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Sign the kernel
+        env:
+          SIGNING_KEY: ${{ secrets.SUBSTITUTE_SIGNING_KEY }}
+        run: echo sign
+  advance:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - run: echo scripts/advance-channel.sh
+  report:
+    needs: advance
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - run: echo report

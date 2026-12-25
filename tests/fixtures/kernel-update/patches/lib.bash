@@ -73,7 +73,7 @@ kp_bump() {
 
 kp_change_defconfig() {
   sed -i -e '/^CONFIG_VME_BUS=/d' "$KP_SCRATCH/$KP_DEFCONFIG"
-  printf 'CONFIG_NEW_SYMBOL=m\nCONFIG_NEW_TEXT="a b"\n# CONFIG_NEW_OFF is not set\n' \
+  printf 'CONFIG_NEW_SYMBOL=m\nCONFIG_NEW_ON=y\nCONFIG_NEW_NUMBER=64\n# CONFIG_NEW_OFF is not set\n' \
     >>"$KP_SCRATCH/$KP_DEFCONFIG"
 }
 

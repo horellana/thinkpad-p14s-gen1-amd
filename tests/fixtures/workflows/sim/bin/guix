@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# The Guix of a job that ran ci/setup-guix.sh, as far as a kernel update's steps
+# need it: the store path of a built kernel, and the manifest's environment.
+# Every call is recorded; anything else fails.
+set -euo pipefail
+printf '%s\tguix\t\t%s\n' "$SIM_JOB" "$*" >>"$SIM/log"
+
+refuse() {
+  echo "sim: guix: $*" >&2
+  exit 1
+}
+
+[[ -e "$SIM_JOBDIR/guix" ]] || refuse "not installed in job $SIM_JOB"
+case "${1:-}" in
+  build)
+    shift
+    dry=0 target=''
+    while (($# > 0)); do
+      case "$1" in
+        -L | --load-path) shift 2 ;;
+        -n | --dry-run) dry=1; shift ;;
+        --load-path=* | --cores=* | -c[0-9]*) shift ;;
+        linux-thinkpad-p14s-gen1-amd) target=$1; shift ;;
+        *) refuse "unsupported: build $1" ;;
+      esac
+    done
+    [[ -n "$target" ]] || refuse "build of what?"
+    ((dry)) || [[ -e "$SIM_JOBDIR/built" ]] || refuse "the sim builds only with verify.sh"
+    # store_path reads repo, which the library sets
+    # shellcheck disable=SC2034
+    repo=''
+    # shellcheck source=tests/fixtures/workflows/sim/stubs/lib.bash
+    . "$GITHUB_WORKSPACE/scripts/sim-stub-lib.bash"
+    store_path
+    ;;
+  shell)
+    shift
+    pure=0 manifest=''
+    while (($# > 0)) && [[ "$1" != -- ]]; do
+      case "$1" in
+        --pure) pure=1; shift ;;
+        -m | --manifest) [[ "${2##*/}" != manifest.scm ]] || manifest=1; shift 2 ;;
+        --manifest=*) [[ "${1##*/}" != *manifest.scm ]] || manifest=1; shift ;;
+        *) refuse "unsupported: shell $1" ;;
+      esac
+    done
+    (($# > 1)) || refuse "shell needs -- and a command"
+    shift
+    # --pure empties the environment
+    if ((pure)); then
+      for name in "${!VM_@}"; do unset "$name"; done
+    fi
+    [[ -z "$manifest" ]] || export SIM_MANIFEST_SHELL=1
+    exec "$@"
+    ;;
+  *) refuse "unsupported: $*" ;;
+esac

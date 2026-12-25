@@ -1,0 +1,8 @@
+# shellcheck shell=bash
+# Read by every bash of a simulated step: sleeping takes no real time, but it
+# counts, for the script (SECONDS, date) and against the job's time limit.
+sleep() {
+  local n
+  n=$("$SIM_FIXTURES/bin/sim-clock" "$@") || exit $?
+  SECONDS=$((SECONDS + n))
+}
