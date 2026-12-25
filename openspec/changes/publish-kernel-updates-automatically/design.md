@@ -32,7 +32,7 @@ channel names an unpublished kernel; a doubtful update waits for a person.
 5. `publish` (substitute key): authenticates the commit, signs the kernel, deploys.
 6. `advance` (`contents: write`, no secrets): pushes that commit to `master`, only as a
    fast-forward.
-7. `report` (`issues: write`): on failure.
+7. `report` (`issues: write`): on failure. `plan` reads the open issues (`issues: read`).
 
 If `master` moved meanwhile, `advance` fails and the next run starts again. The extra
 kernel on the site is harmless.
@@ -63,17 +63,28 @@ The newest release of the packaged series, or of a newer stable series once it h
 point release or the packaged one has ended. Point releases are taken without a waiting
 period: fixes arrive sooner, and so do regressions.
 
+`latest_stable` in kernel.org's list is not used: on 2026-12-25 it named 7.4, which was
+listed as mainline. If the update to a new series failed before, a pending release of
+the packaged series goes first, so a broken series does not hold back fixes.
+
 ### D4. Losing an option stops a series change
 
 `required-options.txt` covers what the laptop needs to boot and work, not everything
-enabled. For a new series the full configurations before and after are compared. Any
-option that was `y` or `m` and is gone or off stops the change, unless it is in a list
-of accepted losses. A renamed option also stops it, which costs one manual decision.
+enabled. For a new series the full configurations before and after are compared. An
+option that the defconfig sets to `y` or `m` and that is gone or off stops the change,
+unless it is in a list of accepted losses. A renamed option also stops it, which costs
+one manual decision.
 
-The list starts with `ANDROID_BINDER_IPC` and `ANDROID_BINDERFS`. 7.3 has them enabled
-and they disappeared from the configuration in a trial update to 7.4; the reason was
-not investigated. They serve Android containers such as Waydroid, which the maintainer
-does not use (2026-12-25).
+Other lost options are only printed. At least 18 options of the built 7.3.11 do not
+exist in 7.4, 15 of them internal ones that nobody can set, so counting all would stop
+practically every series.
+
+The list starts with three options:
+
+- `ANDROID_BINDER_IPC` and `ANDROID_BINDERFS`: 7.4 replaced the C driver with one that
+  needs Rust. They serve Android containers such as Waydroid, which the maintainer does
+  not use (2026-12-25).
+- `VME_BUS`: a bus of industrial computers, which the laptop does not have.
 
 ### D5. Pause and skip
 

@@ -6,7 +6,8 @@
 
 Every workflow SHALL declare top-level permissions of `contents: read` and no
 other permission, except the jobs that report a stopped update, which MAY add
-`issues: write`, the kernel publish job, which MAY add `pages: write` and
+`issues: write`, the job that plans the update, which MAY add `issues: read`, the
+kernel publish job, which MAY add `pages: write` and
 `id-token: write`, jobs that look up earlier runs, which MAY add `actions: read`,
 and the job that advances `master`, which MAY add `contents: write`. No workflow SHALL use the `pull_request_target` event or any
 secret other than `GITHUB_TOKEN`, except the kernel publish job, which MAY use the

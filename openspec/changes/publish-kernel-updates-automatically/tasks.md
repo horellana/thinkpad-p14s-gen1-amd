@@ -9,7 +9,7 @@
 
 - [ ] 2.1 Write the script that picks the version (D3, D5); unit tests with recorded release lists cover a point release, nothing new, a series without and with a point release, an ended or unlisted series, a release candidate, a skipped version and an unusable answer
 - [ ] 2.2 Let `update-linux.sh` take a given version; unit tests cover it and that the default is unchanged
-- [ ] 2.3 Write the comparison of enabled options and the list of accepted losses (D4); unit tests cover a lost, a disabled, a renamed, a new and an accepted option; a slow test runs it on the real 7.3 and 7.4 configurations, finds the two Binder options and accepts them
+- [ ] 2.3 Write the comparison of enabled options and the list of accepted losses (D4); unit tests cover a lost, a disabled, a renamed, a new and an accepted option; a slow test runs it on the real 7.3 and 7.4 configurations, finds the two Binder options and `VME_BUS`, and accepts them
 - [ ] 2.4 Write the check of allowed changes; unit tests cover a valid point release, a valid series change and any other file, line or file mode
 
 ## 3. Workflow
