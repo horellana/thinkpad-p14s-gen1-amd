@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Stub for the GitHub CLI used by report-kernel-update.sh: `gh issue list`,
+# `create` and `close`, with the author of every issue.  The shared stub
+# (tests/stubs/gh) has neither authors nor close.
+#
+# Every call is logged by stub_log ("gh <args>" in $STUB_LOG).
+# State file $GH_STUB_ISSUES: one issue per line, tab-separated
+#   state<TAB>number<TAB>title<TAB>author<TAB>body
+# with state "open" or "closed" and newlines in the body written as the two
+# characters backslash-n.
+#
+# The author is a login as `gh issue list --json author` prints it: a GitHub
+# App is "app/<name>" (is_bot true), so what a workflow opens with its
+# GITHUB_TOKEN is by "app/github-actions"; a person is a plain login.
+#
+# issue list   --state/-s open|closed|all (default open), --limit/-L N (default
+#              30, applied after the other filters, file order), --author/-A
+#              LOGIN, --app NAME, --search (only its author: words are
+#              honoured), --json FIELDS, --jq/-q EXPR.
+# issue create --title/-t, --body/-b, --body-file/-F; the author is
+#              app/github-actions; prints the URL.
+# issue close  NUMBER|URL, --comment/-c, --reason/-r.
+# --repo/-R is accepted everywhere; any other option or subcommand fails.
+# GH_STUB_FAIL=list|create|close makes those calls exit 1;
+# GH_STUB_FAIL_CLOSE=N makes only closing issue N exit 1.
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log gh "$@"
+
+bot=app/github-actions
+
+die() {
+  echo "gh stub: $*" >&2
+  exit 1
+}
+
+[[ "${1:-}" == issue && $# -ge 2 ]] || die "unsupported command: $*"
+sub=$2
+shift 2
+
+state=open limit=30 json='' jq_expr='' title='' body='' author='' target=''
+while (($# > 0)); do
+  arg=$1
+  shift
+  case "$arg" in
+    --*=*)
+      set -- "${arg#*=}" "$@"
+      arg=${arg%%=*}
+      ;;
+  esac
+  case "$sub $arg" in
+    *" --repo" | *" -R") shift ;;
+    "list --state" | "list -s") state=${1:?}; shift ;;
+    "list --limit" | "list -L") limit=${1:?}; shift ;;
+    "list --json") json=${1:?}; shift ;;
+    "list --jq" | "list -q") jq_expr=${1:?}; shift ;;
+    "list --author" | "list -A") author=${1:?}; shift ;;
+    "list --app") author=app/${1:?}; shift ;;
+    "list --search" | "list -S")
+      for word in ${1:?}; do
+        [[ "$word" == author:* ]] && author=${word#author:}
+      done
+      shift
+      ;;
+    "create --title" | "create -t") title=${1:?}; shift ;;
+    "create --body" | "create -b") body=${1?}; shift ;;
+    "create --body-file" | "create -F")
+      if [[ "${1:?}" == - ]]; then body=$(cat); else body=$(<"$1"); fi
+      shift
+      ;;
+    "close --comment" | "close -c" | "close --reason" | "close -r") shift ;;
+    close\ [!-]*) target=${arg##*/} ;;
+    *) die "unsupported argument of issue $sub: $arg" ;;
+  esac
+done
+
+issues=${GH_STUB_ISSUES:?gh stub: GH_STUB_ISSUES is not set}
+[[ "${GH_STUB_FAIL:-}" != "$sub" ]] || die "issue $sub failed (GH_STUB_FAIL=$sub)"
+
+case "$sub" in
+  list)
+    case "$state" in open | closed | all) ;; *) die "invalid --state $state" ;; esac
+    [[ "$limit" =~ ^[0-9]+$ ]] || die "invalid --limit $limit"
+    selected=$(awk -F '\t' -v st="$state" -v lim="$limit" -v by="$author" \
+      '(st == "all" || $1 == st) && (by == "" || $4 == by) { if (n++ < lim) print }' "$issues")
+    if [[ -z "$json" ]]; then
+      [[ -z "$selected" ]] || printf '%s\n' "$selected" |
+        awk -F '\t' '{ print $2 "\t" toupper($1) "\t" $3 }'
+      exit 0
+    fi
+    array=$(printf '%s' "$selected" | jq -R -s -c --arg fields "$json" '
+      split("\n") | map(select(length > 0) | split("\t")) |
+      map({number: (.[1] | tonumber), state: (.[0] | ascii_upcase), title: .[2],
+           url: ("https://github.com/stub/stub/issues/" + .[1]),
+           author: (.[3] as $a |
+             if ($a | startswith("app/")) then {is_bot: true, login: $a}
+             else {id: ("U_" + $a), is_bot: false, login: $a, name: ""} end),
+           body: ((.[4] // "") | gsub("\\\\n"; "\n"))}) |
+      map(with_entries(select(.key as $k | ($fields | split(",")) | index($k))))')
+    if [[ -n "$jq_expr" ]]; then
+      printf '%s\n' "$array" | jq -r "$jq_expr"
+    else
+      printf '%s\n' "$array"
+    fi
+    ;;
+  create)
+    [[ -n "$title" ]] || die "issue create needs --title"
+    number=$(($(awk -F '\t' 'BEGIN { m = 0 } $2 + 0 > m { m = $2 + 0 } END { print m }' "$issues") + 1))
+    escaped=${body//$'\n'/\\n}
+    escaped=${escaped//$'\t'/ }
+    printf 'open\t%s\t%s\t%s\t%s\n' "$number" "$title" "$bot" "$escaped" >>"$issues"
+    printf 'https://github.com/stub/stub/issues/%s\n' "$number"
+    ;;
+  close)
+    [[ "$target" =~ ^[0-9]+$ ]] || die "issue close needs a number"
+    [[ "${GH_STUB_FAIL_CLOSE:-}" != "$target" ]] || die "cannot close issue $target"
+    awk -F '\t' -v n="$target" '$2 == n { found = 1 } END { exit !found }' "$issues" ||
+      die "no issue $target"
+    awk -F '\t' -v OFS='\t' -v n="$target" '$2 == n { $1 = "closed" } { print }' \
+      "$issues" >"$issues.new"
+    mv "$issues.new" "$issues"
+    ;;
+  *) die "unsupported subcommand: issue $sub" ;;
+esac

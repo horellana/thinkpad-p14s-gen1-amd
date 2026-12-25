@@ -10,7 +10,9 @@
 #   VM_A_INITRAMFS     ready initramfs (skips make-initramfs.sh)
 #   VM_A_TIMEOUT       seconds per boot (900)
 #   VM_A_CHECK_TIMEOUT per-tool timeout inside the guest (120)
-#   VM_A_KVM_DEVICE    KVM device (/dev/kvm)
+#   VM_A_ACCEL         kvm (default), or tcg to emulate the guest, with every
+#                      CPU feature, on a machine without KVM
+#   VM_A_KVM_DEVICE    KVM device (/dev/kvm), not needed with tcg
 #   VM_A_WORKDIR       work directory, never removed (default: mktemp -d,
 #                      removed after a successful run, kept after a failure)
 #   VM_A_EXTRA_APPEND  extra kernel command line words
@@ -70,6 +72,12 @@ for v in "$timeout_s" "$check_timeout" "${VM_A_MEMORY:-2048}" "${VM_A_SMP:-2}" "
 done
 qemu=${VM_A_QEMU:-qemu-system-x86_64}
 kvm=${VM_A_KVM_DEVICE:-/dev/kvm}
+accel=${VM_A_ACCEL:-kvm}
+case "$accel" in
+  kvm) accel_args=(-enable-kvm -cpu host) ;;
+  tcg) accel_args=(-accel tcg -cpu max) ;;
+  *) precondition "VM_A_ACCEL is not kvm or tcg: $accel" ;;
+esac
 
 workdir=''
 own_workdir=0
@@ -110,7 +118,7 @@ stop_qemu() {
 }
 
 # Preconditions.
-[[ -r "$kvm" && -w "$kvm" ]] || precondition "KVM device $kvm is not readable and writable"
+[[ "$accel" == tcg || (-r "$kvm" && -w "$kvm") ]] || precondition "KVM device $kvm is not readable and writable"
 if [[ -z "$kernel_out" ]]; then
   export_build_cores || exit
   kernel_out=$(guix build -L "$REPO/channel" linux-thinkpad-p14s-gen1-amd | tail -n 1) ||
@@ -185,7 +193,7 @@ run_boot() {
   for source in in out; do
     [[ -p "$workdir/monitor.$source" ]] || mkfifo "$workdir/monitor.$source"
   done
-  args=(-enable-kvm -cpu host -machine q35 -nodefaults -no-reboot -display none
+  args=("${accel_args[@]}" -machine q35 -nodefaults -no-reboot -display none
     -m "${VM_A_MEMORY:-2048}" -smp "${VM_A_SMP:-2}" -rtc base=utc
     -monitor "pipe:$workdir/monitor"
     -kernel "$kernel_out/bzImage" -initrd "$initramfs"
