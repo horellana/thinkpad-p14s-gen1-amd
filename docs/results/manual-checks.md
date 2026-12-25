@@ -30,3 +30,14 @@ limit, not the kernel's).
 
 Not done yet: M11 (s2idle three times), M14 (rollback), the unchecked items
 above. Task 6.5 stays open.
+
+## 2026-12-25, kernel 7.3.11 downloaded from CI, generation 117
+
+| Check | Result | Evidence |
+|---|---|---|
+| Sound | PASS | confirmed by the user |
+| Webcam and microphone | PASS | confirmed by the user; which webcam (internal or USB) was not recorded |
+| Bluetooth | PASS | confirmed by the user; `hci0` present |
+| Wi-Fi | PASS (connects) | `wlp3s0` up |
+| USB Ethernet (r8152) | PASS (link) | `enp7s0f4u1u4u1` up |
+| Suspend and resume (M11) | not done yet with 7.3.11 | the user reports that it worked with 7.3.6 |

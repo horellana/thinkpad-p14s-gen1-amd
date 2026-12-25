@@ -4,9 +4,8 @@ CI builds `linux-thinkpad-p14s-gen1-amd`, signs it and publishes it as a Guix
 substitute, so that the laptop downloads the kernel instead of compiling it.
 Spec and design: `openspec/changes/build-kernel-in-ci/`.
 
-Status on 2026-12-25: the `build` job has run on GitHub. Pages, the `substitutes`
-environment and the key pair exist. Nothing has been published yet. See "What was
-run" at the end.
+Status on 2026-12-25: in use. The laptop runs a kernel published this way
+(`docs/results/first-substitute.md`). See "What was run" at the end.
 
 ## What CI does
 
@@ -156,7 +155,15 @@ restarted: reboot, or run `sudo herd restart guix-daemon` when nothing is
 building.
 
 Do this before the kernel update you want to download. A reconfigure that adds
-the key and also changes the kernel would compile the kernel first.
+the key and also changes the kernel would compile the kernel first. That also
+happens without a new version, if your Guix is newer than the one that built the
+running system and the kernel's path changed in between. To add only the key, use
+the revisions of the running system:
+
+```sh
+sudo guix time-machine -C /run/current-system/channels.scm -- \
+  system reconfigure YOUR-CONFIG.scm
+```
 
 ### Will it be downloaded?
 
@@ -259,9 +266,13 @@ real site.
   the secret was in that environment and not in the repository's secrets. Steps 1
   and 2 were done with `gh api`, not in the settings pages.
 
-Not run: the `publish` job, the changes to the system configuration, the daemon
-restart, the commands that read the live site, and `guix build -n` against the site. The GitHub setting names were not
-checked against the current settings pages.
+- The whole path from `publish` to a laptop running the downloaded kernel:
+  `docs/results/first-substitute.md`.
+
+Not run: the key rotation, going back to local builds, `--fallback`, the loop
+that lists the site's kernels, and a run from another branch that asks for the
+secret. The GitHub setting names were not checked against the current settings
+pages.
 
 `tests/integration/substitute-site.bats` checks, with throwaway keys and a local
 HTTP server, that `guix substitute` restores a kernel-named item from such a

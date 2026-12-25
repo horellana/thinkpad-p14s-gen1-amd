@@ -87,8 +87,8 @@ It is not a required check. With path filters, GitHub would leave a required
 check pending on a pull request that does not start the workflow. Look at it
 before merging a kernel change.
 
-Setup, trust, key rotation and use on the laptop: `docs/substitutes.md`. The
-`publish` job has not run yet.
+Setup, trust, key rotation and use on the laptop: `docs/substitutes.md`.
+First publication: `docs/results/first-substitute.md`.
 
 ## How CI pins Guix
 

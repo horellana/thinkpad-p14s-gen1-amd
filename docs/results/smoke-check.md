@@ -24,3 +24,20 @@ Exit status 0.
 Before `wireless-regdb` (generation 109, same kernel) the firmware check failed
 with `Direct firmware load for regulatory.db failed with error -2`; nonguix's
 `linux-firmware` does not ship `regulatory.db`.
+
+## 2026-12-25, kernel downloaded from CI's substitute site
+
+- Kernel: `7.3.11-p14s-gen1-amd`
+  (`/gnu/store/8z3q2lid…-linux-thinkpad-p14s-gen1-amd-7.3.11`), built and signed
+  by GitHub Actions and downloaded by `guix system reconfigure`, not compiled on
+  the laptop
+- System generation 117, channel commit be17dbf, after a reboot
+- Command: `sudo sh scripts/smoke-check.sh` (no `SMOKE_DOCKER_IMAGE`)
+
+```
+PASS kernel-release
+PASS firmware
+PASS modules
+PASS cpufreq
+SKIP docker: SMOKE_DOCKER_IMAGE is not set
+```

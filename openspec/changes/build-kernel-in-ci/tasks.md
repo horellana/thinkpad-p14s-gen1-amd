@@ -24,9 +24,9 @@
 ## 4. Put it into use
 
 - [ ] 4.1 With the maintainer, create the key pair, the `substitutes` environment restricted to `master`, its secret and Pages; delete the local private key, commit the public one, and verify that a run from another branch does not receive the secret
-- [ ] 4.2 Publish the current kernel from `master`; verify that `nix-cache-info` answers HTTP 200 without a redirect, that the site offers the kernel and that the log does not contain the key
-- [ ] 4.3 After the maintainer adds the URL and key to the system configuration and reconfigures, verify on a store path the laptop does not have that `guix build -n` announces a download and that the kernel is not compiled
-- [ ] 4.4 Run `vm-a` and `vm-b` against the downloaded kernel, then `scripts/smoke-check.sh` after booting it; record the results in `docs/results/`
+- [x] 4.2 Publish the current kernel from `master`; verify that `nix-cache-info` answers HTTP 200 without a redirect, that the site offers the kernel and that the log does not contain the key
+- [x] 4.3 After the maintainer adds the URL and key to the system configuration and reconfigures, verify on a store path the laptop does not have that `guix build -n` announces a download and that the kernel is not compiled
+- [x] 4.4 Run `vm-a` and `vm-b` against the downloaded kernel, then `scripts/smoke-check.sh` after booting it; record the results in `docs/results/`
 - [ ] 4.5 Exercise the key rotation once and verify that the laptop rejects a kernel signed only with the old key
 
 ## Workflow follow-up
