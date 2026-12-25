@@ -40,4 +40,4 @@ above. Task 6.5 stays open.
 | Bluetooth | PASS | confirmed by the user; `hci0` present |
 | Wi-Fi | PASS (connects) | `wlp3s0` up |
 | USB Ethernet (r8152) | PASS (link) | `enp7s0f4u1u4u1` up |
-| Suspend and resume (M11) | not done yet with 7.3.11 | the user reports that it worked with 7.3.6 |
+| Suspend and resume (M11) | PASS once, not the three times M11 asks for | `loginctl suspend`; `suspend_stats/success` 1, `fail` 0; 4 s asleep, 3.3 s of them in hardware sleep; Wi-Fi, USB Ethernet, Bluetooth controller and external monitor present afterwards, ping without loss |
