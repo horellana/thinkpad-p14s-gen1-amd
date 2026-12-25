@@ -1,0 +1,26 @@
+name: kernel-build
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - id: cache
+        if: github.event_name == 'pull_request' && steps.published.outputs.source != 'downloaded'
+        uses: actions/cache/restore@0000000000000000000000000000000000000000
+        with:
+          path: stored
+          key: key
+      - if: github.event_name == 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0000000000000000000000000000000000000000
+        with:
+          path: stored
+          key: key
+      - run: scripts/reuse-kernel.sh report path source
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: echo publish

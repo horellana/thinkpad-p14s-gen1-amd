@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# The real guix (RK_REAL_GUIX), except for scripts/lib/fetch-item.scm: the
+# daemon only trusts /etc/guix/acl, so "guix substitute" with the test's own ACL
+# stands in for it and restores the item under RK_REC instead of into the store.
+# The key pair helper runs as it is; the modes of its files are noted.
+set -euo pipefail
+
+printf 'guix %s\n' "$*" >>"$RK_REC/calls"
+
+case "${1:-} ${2:-} ${3:-}" in
+  "repl -- "*/scripts/lib/fetch-item.scm)
+    [[ $# -eq 5 && -f "$3" ]] || exit 2
+    printf '%s %s\n' "$4" "$5" >>"$RK_REC/fetches"
+    [[ "${RK_CONF:?}" == "$TEST_ROOT"/* && -f "$RK_CONF/acl" ]] || exit 1
+    cache=$(mktemp -d "$RK_REC/cache.XXXXXX")
+    echo "substitute $5 $RK_REC/restored" |
+      env GUIX_CONFIGURATION_DIRECTORY="$RK_CONF" XDG_CACHE_HOME="$cache" \
+        _NIX_OPTIONS="substitute-urls=$4" \
+        timeout 120 "$RK_REAL_GUIX" substitute --substitute \
+        4>"$RK_REC/reply" >"$RK_REC/messages" 2>&1 || true
+    cat "$RK_REC/reply" "$RK_REC/messages" >&2
+    command grep -q '^success ' "$RK_REC/reply"
+    ;;
+  "repl -- "*/scripts/lib/key-pair.scm)
+    "$RK_REAL_GUIX" "$@"
+    stat -c %a "$4/key.sec" "$4/key.pub" >"$RK_REC/key.modes"
+    ;;
+  *) exec "$RK_REAL_GUIX" "$@" ;;
+esac
