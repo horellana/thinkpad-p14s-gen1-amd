@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Logs each call, one line, then runs the real curl (SS_REAL_CURL).
+# STUB_CURL_TIMEOUT=1 makes every call end like a timed out one (status 28).
+[[ -z "${STUB_LOG:-}" ]] || printf 'curl %s\n' "$*" >>"$STUB_LOG"
+if [[ "${STUB_CURL_TIMEOUT:-}" == 1 ]]; then
+  echo "curl: (28) Operation timed out" >&2
+  exit 28
+fi
+exec "${SS_REAL_CURL:?}" "$@"
