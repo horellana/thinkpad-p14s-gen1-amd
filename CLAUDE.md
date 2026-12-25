@@ -16,8 +16,8 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
   `verify.sh` (with `stages/`), `vm/` (level A and B VM tests),
   `firmware-allowlist.txt`, `export-kernel.sh` (built kernel to an archive and
   its description), `make-substitute-site.sh` (signs it and lays out the static
-  substitute site), `lib/` (with their Guile helpers `export-nar.scm` and
-  `substitute-narinfo.scm`). See `docs/substitutes.md`.
+  substitute site), `lib/` (with their Guile helpers `export-nar.scm`,
+  `expected-kernel.scm` and `substitute-narinfo.scm`). See `docs/substitutes.md`.
 - `ci/` (Guix pins and scripts for GitHub Actions: `channels.lock`,
   `image.lock`, `setup-guix.sh`, `build-image.sh`, `image-manifest.scm`) and
   `.github/workflows/` (`ci.yml`, `kernel-build.yml`, `kernel-watch.yml`,

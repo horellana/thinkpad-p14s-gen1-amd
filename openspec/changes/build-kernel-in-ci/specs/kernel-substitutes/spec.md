@@ -26,7 +26,8 @@ The public key SHALL be in the repository.
 
 After a push to `master` builds a kernel and its checks pass, CI SHALL sign and
 publish that kernel without manual steps. Before signing it SHALL authenticate the
-commit and check that the archive matches its description.
+commit and check that the archive matches its description. When several publish
+jobs wait at once, only the newest waiting one has to run.
 
 #### Scenario: Kernel update merged
 - **WHEN** a kernel update reaches `master` and its build passes

@@ -14,7 +14,7 @@
 
 ## 3. Sign and publish
 
-- [ ] 3.1 Write `scripts/make-substitute-site.sh` (D3, D5): check the archive against its description, sign with a key file and write the site to a directory; unit tests cover an altered archive, a missing or malformed key, a key file readable by others, that nothing is written on refusal, and that the key never appears in the output or the site
+- [x] 3.1 Write `scripts/make-substitute-site.sh` (D3, D5): check the archive against its description, sign with a key file and write the site to a directory; unit tests cover an altered archive, a missing or malformed key, a key file readable by others, that nothing is written on refusal, and that the key never appears in the output or the site
 - [x] 3.2 Make it keep the last three kernels from the live site; unit tests cover the first kernel, a fourth one, the same kernel twice, and a live site that is unreachable or holds an invalid file
 - [x] 3.3 Add an integration test in which Guix reads and restores a site made with a throwaway key; verify it fails when the signature or the archive is altered
 - [x] 3.4 Change the rules checked by `tests/unit/workflows.bats` to allow the signing secret, `pages: write`, `id-token: write` and the `substitutes` environment only in the `publish` job of `kernel-build.yml`; verify with fixtures that every other job, workflow and secret still fails

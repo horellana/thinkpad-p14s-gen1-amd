@@ -106,9 +106,9 @@ environment already exists.
    (see "Rotating the key").
 5. Commit `keys/substitutes.pub` with a signed commit. The first time, put it in
    the pull request that adds the workflow; later, push it to `master`.
-6. Publish the first kernel. A change to the public key alone does not start
-   the workflow, so start it by hand: Actions tab, "kernel-build", "Run
-   workflow" on `master`.
+6. Publish. Merging the pull request that adds the workflow publishes the first
+   kernel. Later, a change to the public key alone does not start the workflow, so
+   start it by hand: Actions tab, "kernel-build", "Run workflow" on `master`.
 
 Do not use `guix archive --generate-key` for this. It needs root and writes to
 `GUIX_CONFIGURATION_DIRECTORY`, which is `/etc/guix` when unset, where the
@@ -145,8 +145,10 @@ nonguix's:
                       %default-authorized-guix-keys))))
 ```
 
-The order matters: with this site last, the official servers are asked first, so it
-cannot replace a package that they have.
+The order matters: with this site last, the official servers are asked first and
+what they offer is taken from them. This limits a stolen key but does not make it
+harmless: this site could still serve what they do not have, or anything while they
+are down.
 
 Reconfigure. The running `guix-daemon` keeps its old URL list until it is
 restarted: reboot, or run `sudo herd restart guix-daemon` when nothing is
