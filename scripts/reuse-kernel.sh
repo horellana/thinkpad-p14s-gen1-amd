@@ -7,6 +7,8 @@
 # "source=compiled" means nothing was obtained: the build stage will compile.
 # Any doubt ends like that, not in a failure.
 #
+# JOB_STATUS, for report: the job's state so far (default success). Unless it is
+# success, a kernel that was not obtained is not reported as compiled.
 # SUBSTITUTE_PUBLIC_KEY overrides keys/substitutes.pub.
 # SUBSTITUTE_EXPECTED_PATH, for tests only, replaces the store path computed
 # from the channel.
@@ -112,7 +114,10 @@ report() {
   case $2 in
     downloaded) text="downloaded from the site" ;;
     reused) text="reused from an earlier run" ;;
-    *) text=compiled ;;
+    *)
+      text=compiled
+      [[ "${JOB_STATUS:-success}" == success ]] || text="the build failed"
+      ;;
   esac
   line="Kernel \`$1\`: $text"
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then

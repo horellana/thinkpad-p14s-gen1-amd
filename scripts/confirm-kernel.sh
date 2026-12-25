@@ -101,34 +101,50 @@ check_site() {
   confirmed site
 }
 
-# Every run is looked at before confirming: an equal one must not hide a
-# different one.
+# A different hash in any run read is final. An equal one confirms only if every
+# listed run was read and agreed: one not read, or beyond the fifth, could
+# differ.
 check_pull_request() {
-  local repository=${GITHUB_REPOSITORY:-} runs ids id dir other path hash equal=0
+  local repository=${GITHUB_REPOSITORY:-} runs list ids id dir other path hash equal=0 unread=0
   [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || return 0
   runs=$(timeout -k 10 60 gh api "repos/$repository/actions/workflows/kernel-build.yml/runs?event=pull_request&head_sha=$commit&status=success&per_page=20") ||
     return 0
   # The query already filters, but each run is checked again.
-  ids=$(jq -ers --arg sha "$commit" '
+  list=$(jq -ers --arg sha "$commit" '
     if length == 1 and (.[0].workflow_runs | type == "array")
     then [.[0].workflow_runs[]
           | select(.head_sha == $sha and .event == "pull_request"
                    and .status == "completed" and .conclusion == "success"
                    and .path == ".github/workflows/kernel-build.yml")
           | .id | tostring | select(test("\\A[0-9]+\\z"))]
-         | .[:5] | join(" ")
+         | join(" ")
     else error("not a list of runs") end' <<<"$runs") || return 0
-  for id in $ids; do
+  read -ra ids <<<"$list"
+  if ((${#ids[@]} > 5)); then
+    note "more than five pull request runs are listed; only five are read"
+    ids=("${ids[@]:0:5}")
+    unread=1
+  fi
+  for id in "${ids[@]}"; do
     dir=$work/run-$id
-    timeout -k 10 120 gh run download "$id" -R "$repository" -n kernel -D "$dir" >&2 ||
-      continue
-    other=$(read_description "$dir/kernel.json") || continue
-    read -r path hash <<<"$other"
-    [[ "$path" == "$store_path" ]] || continue
-    [[ "$hash" == "$nar_hash" ]] || differs "pull request run $id" "$hash"
-    equal=1
+    if ! timeout -k 10 120 gh run download "$id" -R "$repository" -n kernel -D "$dir" >&2; then
+      note "pull request run $id: cannot download its kernel"
+      unread=1
+    elif ! other=$(read_description "$dir/kernel.json"); then
+      note "pull request run $id: no usable description"
+      unread=1
+    else
+      read -r path hash <<<"$other"
+      if [[ "$path" != "$store_path" ]]; then
+        note "pull request run $id: built another store path, $path"
+        unread=1
+      else
+        [[ "$hash" == "$nar_hash" ]] || differs "pull request run $id" "$hash"
+        equal=1
+      fi
+    fi
   done
-  ((!equal)) || confirmed pull-request
+  ((!equal || unread)) || confirmed pull-request
 }
 
 check_build() {

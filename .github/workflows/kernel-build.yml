@@ -80,7 +80,9 @@ jobs:
       - name: Export the kernel
         run: scripts/export-kernel.sh "$RUNNER_TEMP/kernel"
       - name: Report where the kernel came from
+        if: ${{ !cancelled() && steps.published.outputs.store_path != '' }}
         env:
+          JOB_STATUS: ${{ job.status }}
           STORE_PATH: ${{ steps.published.outputs.store_path }}
           SOURCE: ${{ steps.stored.outputs.source || steps.published.outputs.source }}
         run: scripts/reuse-kernel.sh report "$STORE_PATH" "$SOURCE"

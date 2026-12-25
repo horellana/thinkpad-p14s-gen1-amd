@@ -138,7 +138,9 @@ it compiles (`scripts/reuse-kernel.sh`):
 
 `post-build` runs in all three cases. The run's summary says which one it was:
 ``Kernel `<store path>`: compiled``, `downloaded from the site` or
-`reused from an earlier run`.
+`reused from an earlier run`. A failed run has the line too, once the store path
+is known. If the kernel was to be compiled and the job failed, it says
+`the build failed` instead of `compiled`. A cancelled run has no line.
 
 A run on `master` never restores or stores a cached kernel, so nothing that a
 pull request can write gets signed. A kernel that is not on the site yet is
@@ -170,6 +172,12 @@ The first source that has the same path settles it. In the usual case that is
 the pull request's build, so `master` compiles once. A source that is missing,
 expired or fails leads to the next one. A kernel that the site already offers
 with this hash needs no further build.
+
+The pull request's runs settle it only if every listed one was read and agreed.
+If one cannot be read (failed or timed out download, expired artifact, unusable
+description, another store path) or more than five are listed, the log says why
+and `confirm` compiles. A different hash in any of the first five that can be
+read still fails the run.
 
 If a source has another hash, the run fails at once and asks no further source.
 Nothing is signed, the site does not change, and the log of `confirm` shows both
