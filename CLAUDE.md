@@ -14,13 +14,18 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
     `required-options.txt`, `check-required-options.sh`.
 - `scripts/`: `update-linux.sh`, `regenerate-defconfig.sh`, `smoke-check.sh`,
   `verify.sh` (with `stages/`), `vm/` (level A and B VM tests),
-  `firmware-allowlist.txt`.
+  `firmware-allowlist.txt`, `export-kernel.sh` (built kernel to an archive and
+  its description), `make-substitute-site.sh` (signs it and lays out the static
+  substitute site), `lib/` (with their Guile helpers `export-nar.scm` and
+  `substitute-narinfo.scm`). See `docs/substitutes.md`.
 - `ci/` (Guix pins and scripts for GitHub Actions: `channels.lock`,
   `image.lock`, `setup-guix.sh`, `build-image.sh`, `image-manifest.scm`) and
-  `.github/workflows/` (`ci.yml`, `kernel-watch.yml`, `build-spike.yml`). Not
+  `.github/workflows/` (`ci.yml`, `kernel-build.yml`, `kernel-watch.yml`,
+  `build-spike.yml`). Not
   under `channel/`: `guix pull` of this channel compiles every `.scm` there.
 - `keys/` (kernel.org keyring; `keys/signatures/` holds the verified
-  `linux-<version>.tar.sign` per version), `keep-modules.list`, `trim.config`,
+  `linux-<version>.tar.sign` per version; `keys/substitutes.pub` is the public
+  key of the kernel substitutes, not created yet), `keep-modules.list`, `trim.config`,
   `manifest.scm`, `tests/`, `docs/`, `openspec/`.
 - No nonguix imports anywhere in `channel/`.
 
@@ -127,10 +132,13 @@ Details and maintainer settings: `docs/ci.md`.
   GitHub's unsigned merge ref), then `unit`, `integration` and `slow`, each
   through `scripts/verify.sh --from S --to S` with `VERIFY_RESULTS_DIR` under
   `$RUNNER_TEMP`. The TSV is an artifact, never committed.
-- The kernel build and the VM tests are not in CI; run `scripts/verify.sh`
-  locally before merging a change to `channel/**`, the defconfig,
-  `keep-modules.list`, `trim.config` or the LLVM pin. Green CI alone is enough
-  to merge (accepted risk).
+- `kernel-build.yml` on kernel-related changes (path filters) and by hand: job
+  `build` (no secrets) runs `scripts/verify.sh --from build --to post-build`
+  and uploads the artifact `kernel`; job `publish` (`master` only) signs it and
+  deploys it to GitHub Pages. Not a required check. See `docs/substitutes.md`.
+- The VM tests are not in CI; run `scripts/verify.sh` locally before merging a
+  change to `channel/**`, the defconfig, `keep-modules.list`, `trim.config` or
+  the LLVM pin. Green CI alone is enough to merge (accepted risk).
 - `kernel-watch.yml` (daily): opens a GitHub issue when kernel.org has a newer
   stable release (`scripts/kernel-watch.sh`). It never runs `update-linux.sh`
   and commits nothing.
@@ -146,11 +154,17 @@ Details and maintainer settings: `docs/ci.md`.
   at the new commit. See `docs/ci.md`.
 - Actions are pinned to full commit SHAs; `tests/unit/workflows.bats` enforces
   that, least-privilege `permissions`, `timeout-minutes`, no
-  `pull_request_target`, no secrets, and a clean `actionlint`.
+  `pull_request_target`, no secrets, and a clean `actionlint`. The only
+  exceptions are in the `publish` job of `kernel-build.yml`: the secret
+  `SUBSTITUTE_SIGNING_KEY`, the environment `substitutes`, `pages: write` and
+  `id-token: write`.
 - CI tests: `tests/unit/workflows.bats`, `ci-setup.bats`,
   `build-image.bats`,
   `authenticate-channel.bats`, `kernel-watch.bats`, `verify-ci.bats`
   (fixtures under `tests/fixtures/`).
+- Substitute tests: `tests/unit/export-kernel.bats`,
+  `make-substitute-site.bats`, `tests/integration/export-kernel.bats` (daemon),
+  `substitute-site.bats` (throwaway keys, HTTP server on 127.0.0.1).
 
 ## Conventions
 

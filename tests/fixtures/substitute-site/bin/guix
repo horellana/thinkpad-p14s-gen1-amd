@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Stand-in for "guix repl -- scripts/lib/substitute-narinfo.scm ..." in
+# tests/unit/make-substitute-site.bats. The unit environment has no Guix.
+#
+#   sign KEY_FILE PUBLIC_KEY DESCRIPTION ARCHIVE URL  prints a narinfo
+#   verify PUBLIC_KEY NARINFO                         answers by exit status
+#
+# The "signature" is a sha256 over the public key file and the lines above
+# Signature, so verify rejects an altered narinfo and another public key.
+# STUB_SIGN_FAIL=1 makes sign fail after writing part of the narinfo.
+set -euo pipefail
+
+[[ -z "${STUB_LOG:-}" ]] || printf 'guix %s\n' "$*" >>"$STUB_LOG"
+
+fail() {
+  echo "guix stub: $*" >&2
+  exit 2
+}
+
+[[ "${1:-}" == repl && "${2:-}" == -- ]] || fail "unexpected command: $*"
+[[ "${3:-}" == */scripts/lib/substitute-narinfo.scm ]] || fail "unexpected script: ${3:-}"
+shift 3
+
+signature_of() { # PUBLIC_KEY TEXT
+  local sum
+  sum=$({
+    cat "$1"
+    printf '%s' "$2"
+  } | sha256sum)
+  printf '%s' "${sum%% *}"
+}
+
+case "${1:-}" in
+  sign)
+    [[ $# -eq 6 ]] || fail "sign takes 5 arguments"
+    key=$2 public=$3 description=$4 archive=$5 url=$6
+    [[ -s "$key" && -r "$public" && -r "$description" && -r "$archive" ]] ||
+      fail "sign: unreadable argument"
+    head=$(jq -r '"StorePath: \(.store_path)",
+                  "NarHash: \(.nar_hash)",
+                  "NarSize: \(.nar_size)",
+                  "References: \(.references | map(sub("^.*/"; "")) | join(" "))"' \
+      "$description")$'\n'
+    printf '%s' "$head"
+    if [[ "${STUB_SIGN_FAIL:-}" == 1 ]]; then
+      fail "sign: injected failure"
+    fi
+    printf 'Signature: 1;stub;%s\n' "$(signature_of "$public" "$head")"
+    printf 'URL: %s\nCompression: zstd\nFileSize: %s\n' "$url" "$(stat -c %s "$archive")"
+    ;;
+  verify)
+    [[ $# -eq 3 ]] || fail "verify takes 2 arguments"
+    public=$2 narinfo=$3
+    [[ -r "$public" && -r "$narinfo" ]] || exit 1
+    head=$(sed '/^Signature:/,$d' "$narinfo")$'\n'
+    got=$(sed -n 's/^Signature: 1;stub;//p' "$narinfo")
+    [[ -n "$got" && "$got" == "$(signature_of "$public" "$head")" ]] || exit 1
+    ;;
+  *) fail "unknown subcommand: ${1:-}" ;;
+esac
