@@ -44,7 +44,7 @@ ss_assert_site() {
     return 1
   }
   command grep -qx 'StoreDir: /gnu/store' "$dir/nix-cache-info" || return 1
-  expected=$'d \nd nar\nf kernels.json\nf nix-cache-info'
+  expected=$'d \nd nar\nf index.html\nf kernels.json\nf nix-cache-info'
   for hash in "$@"; do
     url=$(ss_field "$dir/$hash.narinfo" URL) || return 1
     sum=$(sha256sum "$dir/$url") || return 1
