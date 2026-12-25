@@ -2,7 +2,7 @@
 
 ## 1. Facts to confirm first
 
-- [ ] 1.1 Build one kernel version on a runner and on the laptop with the same derivation and compare `guix hash -S nar`; record both hashes, and the differing files if any, in `docs/results/kernel-reproducibility.md`
+- [x] 1.1 Build one kernel version on a runner and on the laptop with the same derivation and compare `guix hash -S nar`; record both hashes, and the differing files if any, in `docs/results/kernel-reproducibility.md`
 - [ ] 1.2 Sign a small store item with a throwaway key, serve it as static files from a local HTTP server and verify that Guix downloads it when the key is authorized and refuses it when it is not or when a byte changes, without changing the system's authorized keys; record the commands in `docs/substitutes.md`
 
 ## 2. Build in CI
