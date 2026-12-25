@@ -10,8 +10,17 @@
 body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 48rem; margin: 0 auto; padding: 1rem; }
 code, pre, td { font-family: ui-monospace, monospace; font-size: 0.9em; }
 code { overflow-wrap: anywhere; }
-pre, .scroll { overflow-x: auto; border: 1px solid GrayText; padding: 0.5rem; }
-th, td { text-align: left; padding: 0.25rem 0.75rem 0.25rem 0; white-space: nowrap; }
+pre { overflow-x: auto; border: 1px solid GrayText; padding: 0.5rem; }
+/* One block per kernel, so that long paths and hashes wrap on any screen. */
+table, tbody, tr, td { display: block; }
+thead { display: none; }
+tr { border: 1px solid GrayText; padding: 0.5rem; margin-bottom: 0.5rem; }
+td { overflow-wrap: anywhere; }
+td::before { font-family: system-ui, sans-serif; font-weight: bold; }
+.version::before { content: "Version: "; }
+.store-path::before { content: "Store path: "; }
+.nar-hash::before { content: "Content hash: "; }
+.size::before { content: "Download: "; }
 #warning { border: 2px solid; padding: 0.75rem; }
 </style>
 </head>
@@ -23,7 +32,6 @@ th, td { text-align: left; padding: 0.25rem 0.75rem 0.25rem 0; white-space: nowr
 
 <h2>Kernels on this site</h2>
 <p>The newest comes first.</p>
-<div class="scroll">
 <table id="kernels">
 <thead>
 <tr><th>Version</th><th>Store path</th><th>Content hash</th><th>Download</th></tr>
@@ -32,7 +40,6 @@ th, td { text-align: left; padding: 0.25rem 0.75rem 0.25rem 0; white-space: nowr
 @ROWS@
 </tbody>
 </table>
-</div>
 <p>The newest kernel was built from this commit of the repository:</p>
 <p><code id="commit">@COMMIT@</code></p>
 
