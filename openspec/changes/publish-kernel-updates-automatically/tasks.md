@@ -2,7 +2,7 @@
 
 ## 1. Facts to confirm first
 
-- [ ] 1.1 Try the level A boot on a hosted runner without KVM; record whether the CPU flags are emulated, which checks pass and the time in `docs/results/`, and settle D6
+- [x] 1.1 Try the level A boot on a hosted runner without KVM; record whether the CPU flags are emulated, which checks pass and the time in `docs/results/`, and settle D6
 - [x] 1.2 In a throwaway clone, authorize a test bot key and verify that `guix git authenticate` accepts its commits after the authorization and rejects them before it and after its removal
 
 ## 2. Choose and prepare the update

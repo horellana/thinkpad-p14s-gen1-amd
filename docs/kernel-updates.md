@@ -258,10 +258,13 @@ For running the scripts by hand and for tests. All are optional.
 ## What was run
 
 - The level A boot under emulation (`VM_A_ACCEL=tcg
-  scripts/vm/run-level-a.sh`), on the laptop with the 7.3.11 kernel: the ten
-  checks passed, in 126 s.
+  scripts/vm/run-level-a.sh`) with the 7.3.11 kernel: the ten checks passed on
+  the laptop in 126 s and on a hosted runner in 144 s
+  (`docs/results/emulated-boot.md`).
+- `scripts/prepare-kernel-update.sh` with the real 7.4, on the laptop: 89 s; it
+  lost only the three accepted options. That kernel was not compiled.
 - The key commands of setup step 3, with a scratch directory and without the
   `gh` command. The key was deleted.
 
-Not run: anything on GitHub, including the workflow, the emulated boot on a
-runner, the other setup steps, revocation and recovery.
+Not run: the workflow on GitHub, the other setup steps, revocation and
+recovery.

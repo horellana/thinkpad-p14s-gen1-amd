@@ -97,6 +97,9 @@ QEMU without KVM may emulate the CPU flags that the kernel needs. If task 1.1 sh
 that the level A boot passes on a runner in reasonable time, it becomes a condition of
 `publish`. If not, updates are published unbooted, and this is documented.
 
+Settled on 2026-12-25: the ten checks pass on a runner in 2 min 24 s
+(`docs/results/emulated-boot.md`), so the boot is a condition of `publish`.
+
 ## Risks / Trade-offs
 
 - [A kernel does not boot or breaks a device] -> choose the previous generation in the
