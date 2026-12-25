@@ -25,3 +25,9 @@ compare the fingerprints out of band, e.g. with
 
 To refresh: fetch with WKD into a throwaway `GNUPGHOME`, export the three
 fingerprints above with `gpg --export`, and re-verify a release signature.
+
+# Substitute key
+
+`substitutes.pub` verifies the kernels that CI signs and publishes. Its
+private half exists only as a GitHub environment secret. See
+`docs/substitutes.md`.
