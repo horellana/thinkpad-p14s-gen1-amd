@@ -38,10 +38,20 @@
 (define %required-options
   (local-file "aux-files/required-options.txt"))
 
+;; linux-libre without its generic configuration file.  This package replaces
+;; the 'configure phase that would use it, but the file would stay in the recipe,
+;; and every change Guix makes to it would change this kernel's store path: a
+;; laptop on another Guix commit than CI could not use CI's substitute.
+;; 'make-linux-libre*' is not exported; a rename fails here at load time.
+(define %base-linux
+  ((@@ (gnu packages linux) make-linux-libre*)
+   linux-libre-version linux-libre-gnu-revision linux-libre-source
+   '("x86_64-linux")))
+
 (define linux-thinkpad-p14s-gen1-amd
   (let ((base (customize-linux
                #:name "linux-thinkpad-p14s-gen1-amd"
-               #:linux linux-libre
+               #:linux %base-linux
                #:source %linux-source
                #:defconfig (local-file "aux-files/p14s-gen1-amd.defconfig")
                #:extra-version "p14s-gen1-amd")))
