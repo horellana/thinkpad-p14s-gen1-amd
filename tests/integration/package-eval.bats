@@ -2,6 +2,8 @@
 # The channel's package evaluates and resolves with the system guix, offline.
 # Needs the guix daemon; never compiles the kernel.
 
+bats_require_minimum_version 1.5.0
+
 setup_file() {
   load ../helpers/common
   # time-machine (T18) needs the real guix checkout cache and the channels of
@@ -116,4 +118,37 @@ SCM
   run guix system build -L "$CHANNEL" -d "$REPO_ROOT/tests/fixtures/system-config.scm"
   [ "$status" -eq 0 ]
   [[ "${lines[-1]}" == /gnu/store/*.drv ]]
+}
+
+# linux-libre's generic <series>-<arch>.conf is replaced by our defconfig. If the
+# recipe still refers to it, a Guix update that touches that file changes the
+# kernel's store path and the laptop cannot use the substitute.
+@test "CI-T193 the kernel's build recipe does not contain linux-libre's generic configuration file" {
+  # One "source NAME" line per direct source of the ungrafted derivation and one
+  # "input NAME" line per output it takes from another, without the store hash.
+  cat >"$TEST_ROOT/recipe.scm" <<'SCM'
+(use-modules (guix store) (guix packages) (guix derivations)
+             (srfi srfi-1) (thinkpad-p14s-gen1-amd packages linux))
+(define (show kind path)
+  ;; "/gnu/store/", 32 characters of hash and "-" come before the name.
+  (format #t "~a ~a~%" kind (string-drop (basename path) 33)))
+(with-store store
+  (let ((drv (package-derivation store linux-thinkpad-p14s-gen1-amd
+                                 #:graft? #f)))
+    (for-each (lambda (path) (show "source" path))
+              (derivation-sources drv))
+    (for-each (lambda (path) (show "input" path))
+              (append-map derivation-input-output-paths
+                          (derivation-inputs drv)))))
+SCM
+  run --separate-stderr timeout -k 10 300 guix repl -L "$CHANNEL" -- "$TEST_ROOT/recipe.scm"
+  echo "$output"
+  echo "$stderr"
+  [ "$status" -eq 0 ]
+  local recipe=$output
+  # Control: the list really is this kernel's recipe.
+  command grep -qE '^(source|input) (p14s-gen1-amd\.defconfig|linux-[0-9.]+\.tar\.xz)$' <<<"$recipe"
+  run command grep -E '^(source|input) [0-9]+(\.[0-9]+)+-[a-z0-9_]+\.conf$' <<<"$recipe"
+  echo "generic configuration in the recipe: $output"
+  [ "$status" -eq 1 ]
 }
