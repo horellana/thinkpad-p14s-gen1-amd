@@ -18,9 +18,15 @@ unchanged; nothing a pull request can write ends up signed.
 
 ### D1. The published kernel comes through Guix itself
 
-The `build` job authorizes `keys/substitutes.pub` on the runner and passes the site
-as the last substitute URL. `guix build` then downloads or compiles, as on the
-laptop, and an unreachable site falls back to compiling.
+Before the build, a step authorizes `keys/substitutes.pub` on the runner and asks the
+daemon to get this one store path from the site. It never compiles, and any failure
+means "not available". `verify.sh` then runs as today with the official servers only:
+`guix build` finds the kernel in the store or compiles it.
+
+The site is not added to the URLs of the build itself: a download that breaks halfway
+would fail the build, and the site would be asked for every other package. Whether the
+item arrived is asked of the daemon, because `guix build STORE-PATH` exits 0 even when
+no substitute exists.
 
 This key is authorized only in `kernel-build`, not in `ci/setup-guix.sh`, so the
 other workflows keep trusting only the official servers. A pull request that
@@ -36,8 +42,9 @@ hash. GitHub limits a cache written by a pull request run to that pull request.
 
 On a hit, the job checks the archive against its description, signs it with a key
 pair made on the runner for that job, lays it out with `make-substitute-site.sh`
-in a local directory and gives Guix that directory as a `file://` substitute. So
-there is one path into the store, and `verify.sh` runs as always.
+in a local directory and serves it on 127.0.0.1 for the same step as in D1. So there is
+one path into the store, and `verify.sh` runs as always. The daemon refuses `file://`
+URLs from a client (checked on 2026-12-25), hence the local server.
 
 Alternatives: an artifact of the earlier run (needs `actions: read` and a search);
 skipping the checks on a hit (a changed check would not run).
@@ -63,8 +70,6 @@ a compilation.
   once more.
 - [GitHub evicts caches after 7 days without use or above 10 GB] -> one more
   compilation. An entry is about 30 MB.
-- [`file://` substitutes may not work with the daemon] -> task 1.1 checks it first;
-  the fallback is a local HTTP server, as the integration tests use.
 
 ## Migration Plan
 

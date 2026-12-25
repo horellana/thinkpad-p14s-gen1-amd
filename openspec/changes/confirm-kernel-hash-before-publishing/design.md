@@ -35,8 +35,8 @@ The confirming compilation is in the same job, not in a conditional one, so that
 
 ### D2. `publish` receives the confirmed hash
 
-`confirm` outputs the hash, and `make-substitute-site.sh` gets it and refuses
-another one, before the key is used. The script already recomputes the hash from the
+`confirm` outputs the hash, and `make-substitute-site.sh` gets it in the required
+variable `SUBSTITUTE_CONFIRMED_HASH` and refuses a missing or another one, before the key is used. The script already recomputes the hash from the
 archive.
 
 ### D3. An extra permission for reading runs
