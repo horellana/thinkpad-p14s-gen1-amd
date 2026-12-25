@@ -47,6 +47,8 @@ make_repo() {
   printf '#!/usr/bin/env bash\ntouch %q\n' "$TEST_ROOT/update-linux-ran" >"$WREPO/scripts/update-linux.sh"
   chmod +x "$WREPO/scripts/update-linux.sh"
   git -C "$WREPO" init -q
+  # Background maintenance would change .git while a test compares it.
+  git -C "$WREPO" config maintenance.auto false
   git -C "$WREPO" add -A
   git -C "$WREPO" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q -m base
 }

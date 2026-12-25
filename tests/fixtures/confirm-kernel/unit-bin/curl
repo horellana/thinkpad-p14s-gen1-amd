@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Logs each call, one line, then runs the real curl (CK_REAL_CURL) with the
+# made-up site URL CK_SITE_URL read from the directory CK_LIVE over file://.
+# Every other URL is refused, so no test talks to the network.
+# STUB_CURL_TIMEOUT=1 makes every call end like a timed out one (status 28).
+set -euo pipefail
+
+[[ -z "${STUB_LOG:-}" ]] || printf 'curl %s\n' "$*" >>"$STUB_LOG"
+if [[ "${STUB_CURL_TIMEOUT:-}" == 1 ]]; then
+  echo "curl: (28) Operation timed out" >&2
+  exit 28
+fi
+
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    "${CK_SITE_URL:?}"/*) arg="file://${CK_LIVE:?}/${arg#"$CK_SITE_URL"/}" ;;
+    *://*)
+      echo "curl stub: unexpected URL: $arg" >&2
+      exit 6
+      ;;
+    =https*) arg='=file' ;;
+    --proto=*) arg='--proto==file' ;;
+  esac
+  args+=("$arg")
+done
+exec "${CK_REAL_CURL:?}" "${args[@]}"

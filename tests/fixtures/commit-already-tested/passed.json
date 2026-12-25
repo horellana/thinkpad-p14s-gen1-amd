@@ -1,0 +1,22 @@
+{
+  "id": 1001,
+  "name": "ci",
+  "head_branch": "feat/example",
+  "head_sha": "1111111111111111111111111111111111111111",
+  "path": ".github/workflows/ci.yml",
+  "display_title": "feat: example",
+  "run_number": 7,
+  "event": "pull_request",
+  "status": "completed",
+  "conclusion": "success",
+  "head_commit": {
+    "id": "1111111111111111111111111111111111111111",
+    "message": "feat: example"
+  },
+  "pull_requests": [
+    {
+      "number": 3,
+      "head": { "sha": "1111111111111111111111111111111111111111" }
+    }
+  ]
+}

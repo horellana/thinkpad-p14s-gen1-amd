@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Stand-in for guix in tests/unit/reuse-kernel.bats. It knows the calls the
+# interfaces of reuse-kernel.sh allow and fails on any other, so a "guix build"
+# is both logged and refused.
+#
+#   repl -L CHANNEL -- .../expected-kernel.scm  prints RK_EXPECTED_OUTPUT, exits
+#                                               RK_EXPECTED_STATUS (default 0)
+#   repl -- .../key-pair.scm DIR                writes key.sec and key.pub
+#   repl -- .../serve-directory.scm DIR FILE    RK_SERVER: ok (default, writes
+#                                               the port and stays), exits
+#                                               (fails at once), silent (stays
+#                                               and never writes the port)
+#   repl -- .../fetch-item.scm URL ITEM         RK_FETCH: ok (default), fail, hang
+#   archive --authorize                         keeps stdin, exits
+#                                               RK_AUTHORIZE_STATUS (default 0)
+# The helpers must be the files of the tree under test (RK_REPO).
+set -euo pipefail
+
+printf 'guix %s\n' "$*" >>"$STUB_LOG"
+
+fail() {
+  echo "guix stub: $*" >&2
+  exit 2
+}
+
+# stay: become a long sleep, holding none of the caller's pipes.
+stay() {
+  printf '%s\n' "$$" >>"$RK_REC/servers"
+  exec >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+  exec sleep 297
+}
+
+helper() {
+  [[ "$1" == "$RK_REPO/scripts/lib/$2" && -f "$1" ]] ||
+    fail "not this tree's scripts/lib/$2: $1"
+}
+
+if [[ "${1:-}" == repl && "${2:-}" == -L ]]; then
+  [[ $# -eq 5 && "$3" == */channel && "$4" == -- &&
+    "$5" == */scripts/lib/expected-kernel.scm ]] || fail "unexpected command: $*"
+  printf '%s' "${RK_EXPECTED_OUTPUT-}"
+  exit "${RK_EXPECTED_STATUS:-0}"
+fi
+
+if [[ "${1:-}" == archive && "${2:-}" == --authorize && $# -eq 2 ]]; then
+  n=$(find "$RK_REC" -name 'authorized.*' | wc -l)
+  cat >"$RK_REC/authorized.$((n + 1))"
+  echo "noise from guix archive"
+  exit "${RK_AUTHORIZE_STATUS:-0}"
+fi
+
+[[ "${1:-}" == repl && "${2:-}" == -- && $# -ge 3 ]] || fail "unexpected command: $*"
+script=$3
+shift 3
+case ${script##*/} in
+  key-pair.scm)
+    helper "$script" key-pair.scm
+    [[ $# -eq 1 && -d "$1" ]] || fail "key-pair.scm takes a directory"
+    printf '(private-key %s)\n' "$RK_SECRET" >"$1/key.sec"
+    printf '(public-key temporary)\n' >"$1/key.pub"
+    chmod 600 "$1/key.sec" "$1/key.pub"
+    printf '%s\n' "$1" >"$RK_REC/key.dir"
+    ;;
+  serve-directory.scm)
+    helper "$script" serve-directory.scm
+    [[ $# -eq 2 && -d "$1" ]] || fail "serve-directory.scm takes a directory and a port file"
+    printf '%s\n' "$1" >"$RK_REC/served.dir"
+    case ${RK_SERVER:-ok} in
+      exits) fail "cannot listen" ;;
+      silent) stay ;;
+      ok)
+        echo "$RK_PORT" >"$2.new"
+        mv "$2.new" "$2"
+        stay
+        ;;
+    esac
+    ;;
+  fetch-item.scm)
+    helper "$script" fetch-item.scm
+    [[ $# -eq 2 ]] || fail "fetch-item.scm takes a URL and an item"
+    printf '%s %s\n' "$1" "$2" >>"$RK_REC/fetches"
+    echo "noise from the daemon"
+    case ${RK_FETCH:-ok} in
+      ok) ;;
+      fail) exit 1 ;;
+      hang) exec sleep 297 ;;
+    esac
+    ;;
+  *) fail "unexpected helper: $script" ;;
+esac

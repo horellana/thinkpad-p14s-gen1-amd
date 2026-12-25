@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# The real timeout, except that the 900 seconds given to the fetch become 1, so
+# that a test can wait for it to expire.
+set -euo pipefail
+options=()
+while [[ "${1:-}" == -* ]]; do
+  case $1 in
+    -k | -s | --kill-after | --signal)
+      options+=("$1" "$2")
+      shift 2
+      ;;
+    *)
+      options+=("$1")
+      shift
+      ;;
+  esac
+done
+duration=$1
+shift
+case $duration in
+  900 | 900s | 15m) duration=1 ;;
+esac
+exec "$RK_REAL_TIMEOUT" "${options[@]}" "$duration" "$@"

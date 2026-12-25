@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Stand-in for sudo in tests/integration/reuse-kernel.bats: no privileges, and
+# what it runs reads and writes the test's Guix configuration, not /etc/guix.
+printf 'sudo %s\n' "$*" >>"$RK_REC/calls"
+exec env GUIX_CONFIGURATION_DIRECTORY="${RK_CONF:?}" "$@"
