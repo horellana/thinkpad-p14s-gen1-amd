@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Runs the real timeout (CK_REAL_TIMEOUT). With CK_TIMEOUT_CAP=N, a duration
+# longer than N seconds is cut to N, so that a test of a hanging program does
+# not wait as long as the script would. A duration of 0 (no limit) is kept.
+set -euo pipefail
+
+options=()
+while (($# > 0)); do
+  case "$1" in
+    -k | --kill-after | -s | --signal)
+      options+=("$1" "${2:?}")
+      shift 2
+      ;;
+    -*)
+      options+=("$1")
+      shift
+      ;;
+    *) break ;;
+  esac
+done
+duration=${1:?}
+shift
+if [[ -n "${CK_TIMEOUT_CAP:-}" && "$duration" =~ ^([0-9]+)([smhd]?)$ ]]; then
+  number=$((10#${BASH_REMATCH[1]}))
+  case ${BASH_REMATCH[2]} in
+    m) number=$((number * 60)) ;;
+    h) number=$((number * 3600)) ;;
+    d) number=$((number * 86400)) ;;
+  esac
+  if ((number > CK_TIMEOUT_CAP)); then duration=$CK_TIMEOUT_CAP; fi
+fi
+exec "${CK_REAL_TIMEOUT:?}" "${options[@]}" "$duration" "$@"

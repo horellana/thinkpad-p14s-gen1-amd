@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Stand-in for the GitHub CLI, covering what scripts/confirm-kernel.sh may use:
+#   gh api ENDPOINT [-X GET] [-f k=v ...] [-q EXPR]   the runs of kernel-build.yml
+#   gh run download ID -R REPO -n kernel [-D DIR]     that run's artifact
+# Calls are logged to STUB_LOG ("gh <args>"). The state is the directory CK_GH:
+#   runs.json        the API's answer, as is (absent: no run)
+#   artifacts/ID/    the files of run ID's artifact (absent: expired)
+# Like the real program it needs GH_TOKEN, turns "api" with fields and no -X
+# into a POST (which this endpoint does not have), extracts a single named
+# artifact straight into DIR (default: the current directory) and never
+# overwrites a file there. It prints noise on stdout where the real one could.
+# CK_GH_API_STATUS=N      api prints its answer and exits N
+# CK_GH_DOWNLOAD_STATUS=N download writes the files and exits N
+# CK_GH_HANG=api|download that call never answers
+set -euo pipefail
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
+
+stub_log gh "$@"
+
+fail() {
+  echo "gh stub: $*" >&2
+  exit 1
+}
+
+[[ -n "${GH_TOKEN:-}" ]] || fail "GH_TOKEN is not set"
+: "${CK_GH:?gh stub: CK_GH is not set}"
+repository=${GITHUB_REPOSITORY:?gh stub: GITHUB_REPOSITORY is not set}
+
+case "${1:-}" in
+  api)
+    shift
+    endpoint='' method='' query='' fields=0
+    while (($# > 0)); do
+      case "$1" in
+        -X | --method) method=${2:?}; shift 2 ;;
+        --method=*) method=${1#*=}; shift ;;
+        -f | -F | --field | --raw-field) fields=1; shift 2 ;;
+        --field=* | --raw-field=*) fields=1; shift ;;
+        -q | --jq) query=${2:?}; shift 2 ;;
+        --jq=*) query=${1#*=}; shift ;;
+        -H | --header | --hostname | --cache) shift 2 ;;
+        --header=*) shift ;;
+        --paginate) shift ;;
+        -*) fail "api: unsupported option: $1" ;;
+        *)
+          [[ -z "$endpoint" ]] || fail "api: two endpoints"
+          endpoint=$1
+          shift
+          ;;
+      esac
+    done
+    [[ "${CK_GH_HANG:-}" != api ]] || exec sleep 90
+    if ((fields)) && [[ "${method^^}" != GET ]]; then
+      echo '{"message":"Not Found"}'
+      fail "api: fields without -X GET make a POST (HTTP 404)"
+    fi
+    [[ -z "$method" || "${method^^}" == GET ]] || fail "api: method $method"
+    path=${endpoint#/}
+    path=${path%%\?*}
+    [[ "$path" == "repos/$repository/actions/workflows/kernel-build.yml/runs" ]] || {
+      echo '{"message":"Not Found"}'
+      fail "api: unknown endpoint: $endpoint"
+    }
+    answer='{"total_count":0,"workflow_runs":[]}'
+    [[ ! -f "$CK_GH/runs.json" ]] || answer=$(<"$CK_GH/runs.json")
+    if [[ -n "${CK_GH_API_STATUS:-}" ]]; then
+      printf '%s\n' "$answer"
+      echo "gh stub: api failed" >&2
+      exit "$CK_GH_API_STATUS"
+    fi
+    if [[ -n "$query" ]]; then
+      jq -r "$query" <<<"$answer"
+    else
+      printf '%s\n' "$answer"
+    fi
+    ;;
+  run)
+    [[ "${2:-}" == download ]] || fail "unsupported command: $*"
+    shift 2
+    id='' repo='' name='' dir=.
+    while (($# > 0)); do
+      case "$1" in
+        -R | --repo) repo=${2:?}; shift 2 ;;
+        --repo=*) repo=${1#*=}; shift ;;
+        -n | --name) name=${2:?}; shift 2 ;;
+        --name=*) name=${1#*=}; shift ;;
+        -D | --dir) dir=${2:?}; shift 2 ;;
+        --dir=*) dir=${1#*=}; shift ;;
+        -*) fail "run download: unsupported option: $1" ;;
+        *)
+          [[ -z "$id" ]] || fail "run download: two run IDs"
+          id=$1
+          shift
+          ;;
+      esac
+    done
+    [[ "$id" =~ ^[0-9]+$ ]] || fail "run download: not a run ID: '$id'"
+    [[ "$repo" == "$repository" ]] || fail "run download: wrong repository: '$repo'"
+    [[ "$name" == kernel ]] || fail "run download: wrong artifact: '$name'"
+    [[ "${CK_GH_HANG:-}" != download ]] || exec sleep 90
+    [[ -d "$CK_GH/artifacts/$id" ]] || fail "no valid artifacts found to download"
+    echo "gh stub: downloading run $id"
+    mkdir -p "$dir"
+    for file in "$CK_GH/artifacts/$id"/*; do
+      [[ -e "$file" ]] || continue
+      [[ ! -e "$dir/${file##*/}" ]] || fail "error extracting: ${file##*/}: file exists"
+      cp "$file" "$dir/"
+    done
+    exit "${CK_GH_DOWNLOAD_STATUS:-0}"
+    ;;
+  *) fail "unsupported command: $*" ;;
+esac
