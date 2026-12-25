@@ -10,7 +10,7 @@ setup() {
 @test "shellcheck passes on verify.sh, the stages, the vm scripts and the lib" {
   command -v shellcheck >/dev/null || skip "shellcheck not found"
   files=(scripts/verify.sh)
-  while IFS= read -r f; do files+=("$f"); done < <(find scripts/stages scripts/lib -type f | sort)
+  while IFS= read -r f; do files+=("$f"); done < <(find scripts/stages scripts/lib -type f ! -name '*.scm' | sort)
   while IFS= read -r f; do files+=("$f"); done < <(find scripts/vm -type f -name '*.sh' ! -name guest-checks.sh | sort)
   [[ ${#files[@]} -ge 10 ]]
   run shellcheck -x "${files[@]}"

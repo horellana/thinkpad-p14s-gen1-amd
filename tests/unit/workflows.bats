@@ -391,7 +391,7 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
   local j runs
   for j in unit integration slow; do
     runs=$(wf_jq "$CI" --arg j "$j" '.jobs[$j].steps[]?.run // empty')
-    ! command grep -qE '(^|[^[:alnum:]_-])(post-build|system-build|vm-a|vm-b)([^[:alnum:]_-]|$)|--(from|to)[[:space:]]+build|guix[[:space:]]+(system|build)|run-level-|qemu' <<<"$runs"
+    run ! command grep -qE '(^|[^[:alnum:]_-])(post-build|system-build|vm-a|vm-b)([^[:alnum:]_-]|$)|--(from|to)[[:space:]]+build|guix[[:space:]]+(system|build)|run-level-|qemu' <<<"$runs"
   done
 }
 

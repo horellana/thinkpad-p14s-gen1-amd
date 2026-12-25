@@ -54,22 +54,27 @@ flags (`sse4a`, `clzero`) that the measured Intel runner does not have. Run
 Accepted risk: green CI is enough to merge. A change to `channel/**`, the
 defconfig, `keep-modules.list`, `trim.config` or the LLVM pin can reach
 `master` without having been booted, and without having been built if nobody
-looks at `kernel-build`, which is not required. Checking it, and running
+looks at `kernel-build`, which is not required. A change to only
+`keep-modules.list`, `trim.config` or `manifest-kernel.scm` does not start it:
+the package does not read them. Checking it, and running
 `scripts/verify.sh` before merging such a change, is the maintainer's call.
 
 ## Kernel build
 
 `kernel-build.yml` runs on pull requests to `master` and pushes to `master` that
-change the package, the kernel.org keys and signatures, the Guix pin or the
-build scripts (path filters), and by hand (`workflow_dispatch`). It has a
-90-minute timeout on the `build` job. A run of the build spike (2026-12-25, GCC,
+change the package, the kernel.org keys and signatures, the Guix pin, the build,
+export and site scripts or the workflow itself (path filters), and by hand
+(`workflow_dispatch`). The timeouts are 90 minutes for `build` and 30 for
+`publish`. A new push to a pull request cancels its older run; runs on `master`
+are never cancelled. A run of the build spike (2026-12-25, GCC,
 7.3.6) built the kernel in 21 min 56 s.
 
 - `build`: read-only token, no secrets. It runs
   `scripts/verify.sh --from build --to post-build`, then
   `scripts/export-kernel.sh`, and uploads the artifact `kernel`
   (`kernel.nar.zst` and `kernel.json`), kept for 14 days, only if all of that
-  passed.
+  passed. The stage results are the artifact `verify-kernel-build`, uploaded
+  even on failure.
 - `publish`: only on `master`, after `build`. It authenticates the commit,
   checks and signs the artifact with `scripts/make-substitute-site.sh` and
   deploys the site to GitHub Pages. It uses the environment `substitutes` and
