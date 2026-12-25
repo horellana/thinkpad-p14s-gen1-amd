@@ -11,6 +11,8 @@
 # live site SITE_URL are copied unchanged. The live site is untrusted: what does
 # not check out is dropped with a warning. On failure OUT_DIR is not written.
 #
+# SUBSTITUTE_CONFIRMED_HASH (required) is the nar hash that a second build
+# confirmed (scripts/confirm-kernel.sh); another one is never signed.
 # SUBSTITUTE_PUBLIC_KEY overrides keys/substitutes.pub.
 # SUBSTITUTE_EXPECTED_PATH, for tests only, replaces the store path computed
 # from the channel.
@@ -93,6 +95,12 @@ jq -es --arg hash_re "$hash_re" '
       and (.archive_size | count)
       and (.references | type == "array" and all(item)))' \
   "$description" >/dev/null || die "invalid description: $artifact/kernel.json"
+confirmed=${SUBSTITUTE_CONFIRMED_HASH-}
+[[ "$confirmed" =~ ^sha256:[0-9a-df-np-sv-z]{52}$ ]] ||
+  die "SUBSTITUTE_CONFIRMED_HASH is not a nar hash: '$confirmed'"
+nar_hash=$(jq -r .nar_hash "$description")
+[[ "$nar_hash" == "$confirmed" ]] ||
+  die "the description's hash is $nar_hash, but the confirmed one is $confirmed"
 
 store_path=$(jq -r .store_path "$description")
 [[ "$store_path" =~ $kernel_re ]] || die "not the kernel package: $store_path"

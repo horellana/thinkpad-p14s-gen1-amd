@@ -16,6 +16,7 @@ on:
       - scripts/lib/**
       - scripts/export-kernel.sh
       - scripts/make-substitute-site.sh
+      - scripts/confirm-kernel.sh
       - .github/workflows/kernel-build.yml
   push:
     branches: [master]
@@ -33,6 +34,7 @@ on:
       - scripts/lib/**
       - scripts/export-kernel.sh
       - scripts/make-substitute-site.sh
+      - scripts/confirm-kernel.sh
       - .github/workflows/kernel-build.yml
   workflow_dispatch:
 permissions:
@@ -113,8 +115,38 @@ jobs:
           name: verify-kernel-build
           path: ${{ runner.temp }}/verify-results
           if-no-files-found: warn
-  publish:
+  # The job with the key does not decide alone: a second build of the kernel must
+  # give the same hash. This one holds no secret.
+  confirm:
     needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      nar_hash: ${{ steps.confirm.outputs.nar_hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Download the kernel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel
+          path: ${{ runner.temp }}/kernel
+      - name: Confirm the kernel's hash
+        id: confirm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          scripts/confirm-kernel.sh "$RUNNER_TEMP/kernel/kernel.json" "$GITHUB_SHA"
+          https://horellana.github.io/thinkpad-p14s-gen1-amd >>"$GITHUB_OUTPUT"
+  publish:
+    needs: [build, confirm]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -145,6 +177,7 @@ jobs:
       - name: Sign the kernel and lay out the site
         env:
           SIGNING_KEY: ${{ secrets.SUBSTITUTE_SIGNING_KEY }}
+          SUBSTITUTE_CONFIRMED_HASH: ${{ needs.confirm.outputs.nar_hash }}
         run: |
           umask 077
           key=$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")
