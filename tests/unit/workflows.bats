@@ -1,9 +1,13 @@
 #!/usr/bin/env bats
 # Hardening rules for the GitHub workflows (design D6) and the shape of the
-# three real workflows. The rule checker lives in
+# real workflows. The rule checker lives in
 # tests/fixtures/workflows/lib.bash and is proved against fixture workflows
-# (good.yml plus one file per single break); CI-T62 to CI-T73 then apply it to
+# (good.yml plus one file per single break, and publish/ for the kernel publish
+# job); CI-T167 and CI-T63 to CI-T180 then apply it to
 # .github/workflows (WF_DIR overrides the directory).
+
+# The jq programs are single-quoted on purpose; bats runs each test in a subshell.
+# shellcheck disable=SC2016,SC2030,SC2031
 
 bats_require_minimum_version 1.5.0
 
@@ -15,6 +19,8 @@ setup() {
   CI="$WF_DIR/ci.yml"
   WATCH="$WF_DIR/kernel-watch.yml"
   SPIKE="$WF_DIR/build-spike.yml"
+  KBUILD="$WF_DIR/kernel-build.yml"
+  PUB="$FIX/publish"
 }
 
 teardown() {
@@ -297,28 +303,43 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
 
 # ------------------------------------------------------ the real workflows
 
-@test "CI-T62 .github/workflows has ci.yml, kernel-watch.yml and build-spike.yml" {
+@test "CI-T167 .github/workflows has ci.yml, kernel-watch.yml, build-spike.yml and kernel-build.yml" {
   wf_need "$CI"
   wf_need "$WATCH"
   wf_need "$SPIKE"
+  wf_need "$KBUILD"
 }
 
-@test "CI-T62 every hardening rule passes on each real workflow" {
-  local f bad=0
-  wf_need "$CI"
-  wf_need "$WATCH"
-  wf_need "$SPIKE"
-  for f in "$CI" "$WATCH" "$SPIKE"; do
-    wf_check_all "$f" >&2 || bad=1
+@test "CI-T167 every hardening rule passes on every workflow in .github/workflows" {
+  wf_check_dir "$WF_DIR"
+}
+
+@test "CI-T167 a workflow nobody listed, .yml or .yaml, is still checked" {
+  local d="$TEST_ROOT/workflows" f ext
+  mkdir -p "$d"
+  for f in ci kernel-watch build-spike kernel-build; do
+    cp "$FIX/good.yml" "$d/$f.yml"
   done
-  [[ "$bad" -eq 0 ]]
+  run wf_check_dir "$d"
+  [[ "$status" -eq 0 ]]
+  for ext in yml yaml; do
+    cp "$FIX/secret-other.yml" "$d/later.$ext"
+    run wf_check_dir "$d"
+    [[ "$status" -ne 0 ]]
+    [[ "$output" == *"later.$ext"* ]]
+    rm "$d/later.$ext"
+  done
 }
 
-@test "CI-T62 actionlint is clean on the real workflows" {
+@test "CI-T167 actionlint is clean on every workflow in .github/workflows" {
   wf_need "$CI"
   wf_need "$WATCH"
   wf_need "$SPIKE"
-  run actionlint "$CI" "$WATCH" "$SPIKE"
+  wf_need "$KBUILD"
+  local files=() f
+  while IFS= read -r f; do files+=("$f"); done < <(wf_real "$WF_DIR")
+  run actionlint "${files[@]}"
+  echo "$output"
   [[ "$status" -eq 0 ]]
 }
 
@@ -360,7 +381,7 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
   local j runs
   for j in unit integration slow; do
     runs=$(wf_jq "$CI" --arg j "$j" '.jobs[$j].steps[]?.run // empty')
-    command grep -qE "scripts/verify\.sh[[:space:]]+--from[[:space:]]+$j[[:space:]]+--to[[:space:]]+$j([[:space:]]|\$)" <<<"$runs"
+    command grep -qE "scripts/verify\.sh[[:space:]]+--from[[:space:]]+${j}[[:space:]]+--to[[:space:]]+${j}([[:space:]]|\$)" <<<"$runs"
     [[ "$(command grep -cE 'verify\.sh' <<<"$runs")" -eq 1 ]]
   done
 }
@@ -446,7 +467,7 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
      | select(test("github\\.token|secrets\\.GITHUB_TOKEN"))] | length')" -ge 1 ]]
   [[ "$(wf_jq "$WATCH" '[.jobs[].steps[]? | select((.uses // "") | startswith("actions/checkout@"))
                          | select(.with.ref == "master")] | length')" -ge 1 ]]
-  ! command grep -q 'setup-guix' "$WATCH"
+  run ! command grep -q 'setup-guix' "$WATCH"
 }
 
 @test "CI-T71 build-spike.yml triggers only on workflow_dispatch" {
@@ -493,4 +514,475 @@ assert_rule_accepts() { # RULE FIXTURE [NAME]
      | select((.run // "") | test("scripts/verify\\.sh\\s+--from\\s+build"))
      | select((.["timeout-minutes"] | type) == "number" and ($jt | type) == "number"
               and .["timeout-minutes"] < $jt)] | length')" -ge 1 ]]
+}
+
+# ----------------------------------------- the publish exception of the checker
+
+@test "CI-T160 the good publish fixture passes every rule as kernel-build.yml" {
+  run wf_check_all "$PUB/good.yml" kernel-build.yml
+  echo "$output"
+  [[ "$status" -eq 0 ]]
+  [[ -z "$output" ]]
+}
+
+@test "CI-T161 the publish exceptions do not apply to the same file named ci.yml" {
+  [[ "$(wf_failing_rules "$PUB/good.yml" ci.yml)" == "permissions_jobs secrets environment" ]]
+  run wf_check_all "$PUB/good.yml" ci.yml
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *ci.yml* ]]
+}
+
+@test "CI-T161 the publish exceptions do not apply to a job with another name" {
+  [[ "$(wf_failing_rules "$PUB/job-renamed.yml" kernel-build.yml)" == "permissions_jobs secrets environment" ]]
+  run wf_check_all "$PUB/job-renamed.yml" kernel-build.yml
+  [[ "$output" == *kernel-build.yml* ]]
+  [[ "$output" == *release* ]]
+}
+
+# A publish fixture, read as kernel-build.yml, breaks RULE and only RULE.
+assert_publish_breaks() { # RULE FIXTURE...
+  local rule=$1 f got bad=0
+  shift
+  for f in "$@"; do
+    [[ -f "$PUB/$f.yml" ]] || { echo "missing fixture $f" >&2; return 1; }
+    got=$(wf_failing_rules "$PUB/$f.yml" kernel-build.yml)
+    [[ "$got" == "$rule" ]] || { echo "$f: expected only '$rule', got '$got'" >&2; bad=1; }
+    run "wf_rule_$rule" "$PUB/$f.yml" kernel-build.yml
+    [[ "$status" -ne 0 && "$output" == *kernel-build.yml* ]] ||
+      { echo "$f: $rule does not reject it, naming the workflow" >&2; bad=1; }
+  done
+  [[ "$bad" -eq 0 ]]
+}
+
+@test "CI-T162 the publish job may not write contents, issues or packages" {
+  assert_publish_breaks permissions_jobs perm-contents-write perm-issues-write perm-packages-write
+}
+
+@test "CI-T162 the build job may not have pages: write or id-token: write" {
+  assert_publish_breaks permissions_jobs build-pages build-id-token
+}
+
+@test "CI-T162 the top level may not grant pages: write or id-token: write" {
+  assert_publish_breaks permissions_top top-pages top-id-token
+}
+
+@test "CI-T163 the signing key is refused in the build job, a workflow or job env, an action input or a run script" {
+  assert_publish_breaks secrets key-in-build key-workflow-env key-job-env \
+    key-action-with key-run-inline
+}
+
+@test "CI-T163 the signing key is refused in a second step of the publish job" {
+  assert_publish_breaks secrets key-second-step
+}
+
+@test "CI-T163 any other secret is refused in the publish job" {
+  assert_publish_breaks secrets secret-other
+  run wf_rule_secrets "$PUB/secret-other.yml" kernel-build.yml
+  [[ "$output" == *DEPLOY_KEY* ]]
+}
+
+@test "CI-T164 bracket indexing and secrets: inherit are refused, in the publish workflow too" {
+  assert_publish_breaks secrets disguise-bracket disguise-inherit
+  assert_rule_rejects secrets secrets-bracket
+  assert_rule_rejects secrets secrets-inherit
+}
+
+@test "CI-T164 toJSON(secrets) is refused in any workflow" {
+  assert_publish_breaks secrets disguise-tojson
+  assert_rule_rejects secrets secrets-tojson
+  [[ "$(wf_failing_rules "$FIX/secrets-tojson.yml")" == secrets ]]
+}
+
+@test "CI-T164 SECRETS.X in capitals is refused in any workflow" {
+  assert_publish_breaks secrets disguise-uppercase
+  assert_rule_rejects secrets secrets-uppercase
+  [[ "$(wf_failing_rules "$FIX/secrets-uppercase.yml")" == secrets ]]
+}
+
+@test "CI-T165 an environment is refused on any job but publish" {
+  assert_publish_breaks environment env-on-build
+  run wf_rule_environment "$PUB/env-on-build.yml" kernel-build.yml
+  [[ "$output" == *build:* || "$output" == *"job build"* ]]
+}
+
+@test "CI-T165 the publish job may use no environment but substitutes" {
+  assert_publish_breaks environment env-other-name env-name-other
+}
+
+@test "CI-T165 the publish job may name substitutes as a string or with name:" {
+  assert_rule_accepts environment publish/good kernel-build.yml
+  run wf_check_all "$PUB/env-name-form.yml" kernel-build.yml
+  [[ "$status" -eq 0 ]]
+  [[ -z "$output" ]]
+}
+
+@test "CI-T165 the publish job may not use the signing key without the environment" {
+  assert_publish_breaks environment env-missing
+}
+
+@test "CI-T166 each publish fixture differs from the good one by a few lines only" {
+  local f n count=0
+  for f in "$PUB"/*.yml; do
+    [[ "$f" == "$PUB/good.yml" ]] && continue
+    n=$(diff "$PUB/good.yml" "$f" | command grep -c '^[<>]' || true)
+    [[ "$n" -ge 1 && "$n" -le 6 ]] || {
+      echo "$f differs from good.yml by $n lines" >&2
+      return 1
+    }
+    count=$((count + 1))
+  done
+  [[ "$count" -ge 20 ]]
+}
+
+@test "CI-T166 each broken publish fixture breaks only the rule it targets" {
+  local row f want got bad=0 rows=(
+    job-renamed:"permissions_jobs secrets environment"
+    perm-contents-write:permissions_jobs
+    perm-issues-write:permissions_jobs
+    perm-packages-write:permissions_jobs
+    build-pages:permissions_jobs
+    build-id-token:permissions_jobs
+    top-pages:permissions_top
+    top-id-token:permissions_top
+    key-in-build:secrets
+    key-workflow-env:secrets
+    key-job-env:secrets
+    key-action-with:secrets
+    key-run-inline:secrets
+    key-second-step:secrets
+    secret-other:secrets
+    disguise-bracket:secrets
+    disguise-uppercase:secrets
+    disguise-tojson:secrets
+    disguise-inherit:secrets
+    env-on-build:environment
+    env-other-name:environment
+    env-name-other:environment
+    env-missing:environment
+  )
+  for row in "${rows[@]}"; do
+    f=${row%%:*}
+    want=${row#*:}
+    got=$(wf_failing_rules "$PUB/$f.yml" kernel-build.yml)
+    [[ "$got" == "$want" ]] || { echo "$f: expected only '$want', got '$got'" >&2; bad=1; }
+  done
+  [[ "$bad" -eq 0 ]]
+  # every fixture is listed here, except the two that pass
+  [[ "$(find "$PUB" -name '*.yml' | wc -l)" -eq $((${#rows[@]} + 2)) ]]
+}
+
+# ---------------------------------------------------------- kernel-build.yml
+
+# step_of JOB JQ_FILTER: index of the only step of JOB in kernel-build.yml that
+# matches; fails when there is none or more than one.
+step_of() {
+  local found
+  found=$(wf_jq "$KBUILD" --arg j "$1" \
+    ".jobs[\$j].steps | to_entries[] | select(.value | $2) | .key") || return 1
+  [[ "$found" =~ ^[0-9]+$ ]] || {
+    echo "job $1: want exactly one step matching '$2', got '$found'" >&2
+    return 1
+  }
+  echo "$found"
+}
+
+runs() { echo "((.run // \"\") | test(\"$1\"))"; }
+uses() { echo "((.uses // \"\") | startswith(\"$1@\"))"; }
+
+KEY_STEP='[.env // {} | .[] | tostring | select(test("secrets\\.SUBSTITUTE_SIGNING_KEY"))] | length > 0'
+
+@test "CI-T168 kernel-build.yml triggers exactly on pull_request and push to master, and by hand" {
+  wf_need "$KBUILD"
+  [[ "$(wf_triggers "$KBUILD" | sort | tr '\n' ' ')" == "pull_request push workflow_dispatch " ]]
+  [[ "$(wf_jq "$KBUILD" -c '.on.pull_request.branches')" == '["master"]' ]]
+  [[ "$(wf_jq "$KBUILD" -c '.on.push.branches')" == '["master"]' ]]
+  [[ "$(wf_jq "$KBUILD" '.on.pull_request.types // ["synchronize"] | index("synchronize") != null')" == true ]]
+}
+
+@test "CI-T169 the path filter matcher follows GitHub's pattern rules" {
+  local f="$TEST_ROOT/w.yml"
+  cat >"$f" <<'YML'
+on:
+  push:
+    paths: ['channel/**', 'scripts/*.sh', '**/x.lock', 'docs/**', '!docs/**.md']
+  pull_request:
+    paths-ignore: ['**.md', 'tests/**']
+YML
+  wf_path_runs "$f" push channel/a/b.scm
+  wf_path_runs "$f" push scripts/verify.sh
+  run ! wf_path_runs "$f" push scripts/lib/a.sh
+  wf_path_runs "$f" push x.lock
+  wf_path_runs "$f" push ci/x.lock
+  wf_path_runs "$f" push docs/a.txt
+  run ! wf_path_runs "$f" push docs/a.md
+  run ! wf_path_runs "$f" push README.md
+  wf_path_runs "$f" pull_request ci/x.lock
+  run ! wf_path_runs "$f" pull_request docs/a.md
+  run ! wf_path_runs "$f" pull_request tests/unit/a.bats
+}
+
+@test "CI-T169 a change to anything the kernel build depends on starts kernel-build.yml" {
+  wf_need "$KBUILD"
+  local aux=channel/thinkpad-p14s-gen1-amd/packages/aux-files p event bad=0
+  for event in pull_request push; do
+    for p in \
+      channel/thinkpad-p14s-gen1-amd/packages/linux.scm \
+      "$aux/p14s-gen1-amd.defconfig" \
+      keys/kernel-org.gpg \
+      keys/signatures/linux-7.3.12.tar.sign \
+      ci/channels.lock \
+      ci/image.lock \
+      ci/setup-guix.sh \
+      scripts/verify.sh \
+      scripts/stages/build \
+      scripts/stages/post-build \
+      scripts/lib/build-cores.sh \
+      scripts/lib/kernel-release.sh \
+      scripts/export-kernel.sh \
+      scripts/lib/export-nar.scm \
+      .github/workflows/kernel-build.yml; do
+      wf_path_runs "$KBUILD" "$event" "$p" || { echo "$event: $p does not start it" >&2; bad=1; }
+    done
+  done
+  [[ "$bad" -eq 0 ]]
+}
+
+@test "CI-T169 documentation and unit test changes do not start kernel-build.yml" {
+  wf_need "$KBUILD"
+  local p event bad=0
+  for event in pull_request push; do
+    for p in README.md docs/ci.md keys/README.md \
+      openspec/changes/build-kernel-in-ci/design.md tests/unit/lint.bats; do
+      ! wf_path_runs "$KBUILD" "$event" "$p" || { echo "$event: $p starts it" >&2; bad=1; }
+    done
+  done
+  [[ "$bad" -eq 0 ]]
+}
+
+@test "CI-T169 kernel-build.yml filters pull requests and pushes by the same paths" {
+  wf_need "$KBUILD"
+  local q='{paths: .on[$e].paths, ignore: .on[$e]["paths-ignore"]}'
+  [[ "$(wf_jq "$KBUILD" -c --arg e pull_request "$q")" == "$(wf_jq "$KBUILD" -c --arg e push "$q")" ]]
+}
+
+@test "CI-T170 the build job has no secret, no environment, a read-only token and 90 minutes" {
+  wf_need "$KBUILD"
+  local refs
+  [[ "$(wf_jq "$KBUILD" '.jobs.build | type')" == object ]]
+  refs=$(wf_secret_refs "$KBUILD")
+  [[ "$(jq '[.[] | select(.path[0] != "jobs" or .path[1] == "build")] | length' <<<"$refs")" == 0 ]]
+  [[ "$(wf_jq "$KBUILD" '.jobs.build | has("environment") or has("secrets")')" == false ]]
+  [[ "$(wf_jq "$KBUILD" '.jobs.build.permissions // .permissions
+    | type == "object" and all(to_entries[];
+        .value == "none" or (.key == "contents" and .value == "read"))')" == true ]]
+  [[ "$(wf_jq "$KBUILD" '.jobs.build["timeout-minutes"]')" == 90 ]]
+}
+
+@test "CI-T171 the build job runs verify.sh from build to post-build with results under runner temp" {
+  wf_need "$KBUILD"
+  [[ "$(wf_jq "$KBUILD" "$JQ_TEMP_DEFS"'
+    [.jobs.build as $job | $job.steps[]?
+     | select((.run // "") | test("scripts/verify\\.sh\\s+--from\\s+build\\s+--to\\s+post-build(\\s|$)"))
+     | select(results_under_temp($job))] | length')" == 1 ]]
+}
+
+@test "CI-T171 a failed build fails the build job: no continue-on-error and no pipe" {
+  wf_need "$KBUILD"
+  local i
+  i=$(step_of build "$(runs 'scripts/verify\\.sh')")
+  [[ "$(wf_jq "$KBUILD" --argjson i "$i" '.jobs.build as $job | $job.steps[$i]
+    | ($job | has("continue-on-error")) or has("continue-on-error")
+      or (.run | contains("|"))')" == false ]]
+}
+
+@test "CI-T172 the build job verifies, then exports, then uploads the kernel" {
+  wf_need "$KBUILD"
+  local verify export_step upload
+  verify=$(step_of build "$(runs 'scripts/verify\\.sh')")
+  export_step=$(step_of build "$(runs 'scripts/export-kernel\\.sh')")
+  upload=$(step_of build "$(uses actions/upload-artifact) and .with.name == \"kernel\"")
+  ((verify < export_step && export_step < upload))
+  [[ "$(wf_jq "$KBUILD" --argjson i "$export_step" '.jobs.build.steps[$i] | has("continue-on-error")')" == false ]]
+}
+
+@test "CI-T172 the kernel artifact holds the exported directory, for 14 days, only after success" {
+  wf_need "$KBUILD"
+  local export_step upload path
+  export_step=$(step_of build "$(runs 'scripts/export-kernel\\.sh')")
+  upload=$(step_of build "$(uses actions/upload-artifact) and .with.name == \"kernel\"")
+  [[ "$(wf_jq "$KBUILD" --argjson i "$upload" '.jobs.build.steps[$i] | has("if")')" == false ]]
+  [[ "$(wf_jq "$KBUILD" --argjson i "$upload" '.jobs.build.steps[$i].with["retention-days"]')" == 14 ]]
+  [[ "$(wf_jq "$KBUILD" --argjson i "$upload" '.jobs.build.steps[$i].with["if-no-files-found"]')" == error ]]
+  wf_sandbox
+  wf_exec_step "$KBUILD" build "$export_step"
+  # exactly one argument, OUTDIR: CI exports the real kernel, not a STORE-ITEM
+  [[ "$(wc -l <"$WF_REC/export.args")" -eq 1 ]]
+  path=$(wf_jq "$KBUILD" --argjson i "$upload" '.jobs.build.steps[$i].with.path')
+  [[ "$(wf_step_path "$KBUILD" build "$upload" "$path")" == \
+    "$(cd "$WF_WS" && realpath -m -- "$(cat "$WF_REC/export.args")")" ]]
+}
+
+@test "CI-T173 the build job checks out the pull request head and installs Guix before using it" {
+  wf_need "$KBUILD"
+  local checkout setup need
+  checkout=$(step_of build "$(uses actions/checkout)")
+  [[ "$(wf_jq "$KBUILD" --argjson i "$checkout" '.jobs.build.steps[$i].with.ref // ""
+    | test("github\\.event\\.pull_request\\.head\\.sha\\s*\\|\\|\\s*github\\.sha")')" == true ]]
+  setup=$(step_of build "$(runs 'ci/setup-guix\\.sh')")
+  need=$(wf_jq "$KBUILD" '[.jobs.build.steps | to_entries[]
+    | select((.value.run // "") | test("(^|[\\s;&|(])guix\\s|verify\\.sh|export-kernel\\.sh")) | .key] | min')
+  ((checkout < setup && setup < need))
+}
+
+# master_keeps_run GROUP: is the concurrency group of a run outside pull
+# requests its own, so that no other run can cancel it (running or pending)?
+master_keeps_run() {
+  local re='\$\{\{[[:space:]]*((github\.event\.pull_request\.number|github\.head_ref)[[:space:]]*\|\|[[:space:]]*)?github\.run_id[[:space:]]*\}\}'
+  [[ "$1" =~ $re ]]
+}
+
+@test "CI-T174 no workflow-level concurrency can cancel a run on master" {
+  master_keeps_run 'k-${{ github.event.pull_request.number || github.run_id }}'
+  run ! master_keeps_run 'k-${{ github.event.pull_request.number || github.ref }}'
+  run ! master_keeps_run 'kernel-build'
+  wf_need "$KBUILD"
+  [[ "$(wf_jq "$KBUILD" 'has("concurrency")')" == true ]] || return 0
+  master_keeps_run "$(wf_jq "$KBUILD" '.concurrency | if type == "object" then .group else . end')"
+}
+
+@test "CI-T175 publish needs build and runs only on master" {
+  wf_need "$KBUILD"
+  [[ "$(wf_jq "$KBUILD" '.jobs.publish.needs | if type == "array" then . else [.] end | index("build") != null')" == true ]]
+  [[ "$(wf_jq "$KBUILD" '.jobs.publish.if')" == "github.ref == 'refs/heads/master'" ]]
+}
+
+@test "CI-T176 publish jobs run one at a time and are not cancelled while running" {
+  wf_need "$KBUILD"
+  [[ "$(wf_jq "$KBUILD" '.jobs.publish.concurrency
+    | type == "object" and (.group | type) == "string" and (.group | length) > 0
+      and (.group | contains("${{") | not) and .["cancel-in-progress"] == false')" == true ]]
+}
+
+@test "CI-T177 publish authenticates the pushed commit before any step has the key" {
+  wf_need "$KBUILD"
+  local checkout fetch setup auth key
+  checkout=$(step_of publish "$(uses actions/checkout)")
+  fetch=$(step_of publish "$(runs 'git fetch origin keyring:keyring')")
+  setup=$(step_of publish "$(runs 'ci/setup-guix\\.sh')")
+  auth=$(step_of publish "$(runs 'scripts/authenticate-channel\\.sh')")
+  key=$(step_of publish "$KEY_STEP")
+  ((checkout < fetch && fetch < setup && setup < auth && auth < key))
+  [[ "$(wf_jq "$KBUILD" --argjson i "$checkout" '.jobs.publish.steps[$i].with
+    | (.["fetch-depth"] | tostring) == "0"
+      and ((.ref // "${{ github.sha }}") | test("^\\$\\{\\{\\s*github\\.sha\\s*\\}\\}$"))')" == true ]]
+  [[ "$(wf_jq "$KBUILD" --argjson i "$auth" '.jobs.publish.steps[$i] | has("if") or (.run | contains("|"))')" == false ]]
+}
+
+@test "CI-T177 publish downloads the kernel artifact before signing" {
+  wf_need "$KBUILD"
+  local download key
+  download=$(step_of publish "$(uses actions/download-artifact) and .with.name == \"kernel\"")
+  key=$(step_of publish "$KEY_STEP")
+  ((download < key))
+}
+
+# Run the key step in the sandbox, with the artifact where download-artifact
+# puts it. Sets KEY_STEP_INDEX, ARTIFACT_DIR, and status and output (run).
+run_key_step() { # [STUB_EXIT_STATUS]
+  local download path
+  wf_need "$KBUILD"
+  wf_sandbox
+  KEY_STEP_INDEX=$(step_of publish "$KEY_STEP")
+  download=$(step_of publish "$(uses actions/download-artifact) and .with.name == \"kernel\"")
+  path=$(wf_jq "$KBUILD" --argjson i "$download" '.jobs.publish.steps[$i].with.path // "."')
+  ARTIFACT_DIR=$(wf_step_path "$KBUILD" publish "$download" "$path")
+  mkdir -p "$ARTIFACT_DIR"
+  : >"$ARTIFACT_DIR/kernel.nar.zst"
+  : >"$ARTIFACT_DIR/kernel.json"
+  WF_STUB_RC=${1:-0} run wf_exec_step "$KBUILD" publish "$KEY_STEP_INDEX"
+  echo "$output"
+}
+
+# site_arg N: argument N the site script was called with, as an absolute path.
+site_arg() {
+  (cd "$WF_WS" && realpath -m -- "$(sed -n "$1p" "$WF_REC/site.args")")
+}
+
+# No file in the fake checkout or runner temp still holds the key, and the step
+# printed none of it.
+assert_key_gone() {
+  [[ ! -e "$(site_arg 2)" ]] || { echo "the key file is still there" >&2; return 1; }
+  run command grep -rl MARKER-5f3a91 "$WF_WS" "$WF_RT"
+  [[ "$status" -eq 1 ]] || { echo "the key is left in: $output" >&2; return 1; }
+}
+
+@test "CI-T178 the key step gives the site script the downloaded kernel and a private key file under runner temp" {
+  run_key_step
+  [[ "$status" -eq 0 ]]
+  [[ "$output" != *MARKER-5f3a91* ]]
+  [[ "$(wc -l <"$WF_REC/site.args")" -eq 4 ]]
+  [[ -n "$(sed -n 4p "$WF_REC/site.args")" ]]
+  [[ "$(site_arg 1)" == "$ARTIFACT_DIR" ]]
+  [[ "$(site_arg 2)" == "$WF_RT"/* ]]
+  [[ "$(cat "$WF_REC/key.content")" == "$WF_KEY_MARKER" ]]
+  [[ "$(cat "$WF_REC/key.mode")" =~ ^[46]00$ ]]
+  [[ ! -e "$WF_REC/out-not-empty" ]]
+}
+
+@test "CI-T178 the key file is outside the site and every uploaded path" {
+  run_key_step
+  [[ "$status" -eq 0 ]]
+  local key i path dir
+  key=$(site_arg 2)
+  [[ "$key" != "$(site_arg 3)"/* ]]
+  [[ "$key" != "$ARTIFACT_DIR"/* ]]
+  while read -r i; do
+    path=$(wf_jq "$KBUILD" --argjson i "$i" '.jobs.publish.steps[$i].with.path // "_site"')
+    dir=$(wf_step_path "$KBUILD" publish "$i" "$path")
+    [[ "$key" != "$dir" && "$key" != "${dir%/}"/* ]] || { echo "step $i uploads the key" >&2; return 1; }
+  done < <(wf_jq "$KBUILD" '.jobs.publish.steps | to_entries[]
+    | select((.value.uses // "") | test("^actions/upload-(artifact|pages-artifact)@")) | .key')
+}
+
+@test "CI-T178 the key step deletes the key file and leaves no copy of the key" {
+  run_key_step
+  [[ "$status" -eq 0 ]]
+  [[ -s "$WF_REC/key.content" ]]
+  assert_key_gone
+}
+
+@test "CI-T178 when the site script fails the key step fails and still deletes the key" {
+  run_key_step 1
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *MARKER-5f3a91* ]]
+  [[ -s "$WF_REC/key.content" ]]
+  assert_key_gone
+}
+
+@test "CI-T179 publish uploads the signed site and deploys it, after the site step" {
+  run_key_step
+  [[ "$status" -eq 0 ]]
+  local upload deploy path
+  upload=$(step_of publish "$(uses actions/upload-pages-artifact)")
+  deploy=$(step_of publish "$(uses actions/deploy-pages)")
+  ((KEY_STEP_INDEX < upload && upload < deploy))
+  path=$(wf_jq "$KBUILD" --argjson i "$upload" '.jobs.publish.steps[$i].with.path // "_site"')
+  [[ "$(wf_step_path "$KBUILD" publish "$upload" "$path")" == "$(site_arg 3)" ]]
+}
+
+@test "CI-T179 no publish step runs after an earlier one failed" {
+  wf_need "$KBUILD"
+  [[ "$(wf_jq "$KBUILD" '.jobs.publish
+    | (has("continue-on-error") | not)
+      and (.steps | length > 0 and all(.[];
+        (has("continue-on-error") | not)
+        and (.if // "" | tostring | test("always\\(\\)|failure\\(\\)|!\\s*cancelled\\(\\)") | not)))')" == true ]]
+}
+
+@test "CI-T180 publish uses only GitHub's own actions and builds or exports nothing" {
+  wf_need "$KBUILD"
+  [[ "$(wf_jq "$KBUILD" '.jobs.publish | (has("uses") | not)
+    and ([.steps[].uses // empty] | length > 0 and all(.[]; startswith("actions/")))')" == true ]]
+  run ! command grep -qE 'verify\.sh|guix[[:space:]]+build|export-kernel\.sh' \
+    <<<"$(wf_jq "$KBUILD" '.jobs.publish.steps[].run // empty')"
 }
