@@ -4,9 +4,10 @@
 #        report-kernel-update.sh failed
 # Tells the maintainer through GitHub issues (gh, GH_TOKEN) that an automatic
 # kernel update stopped.  "stopped" opens one issue per version, or per series
-# when LOST_FILE lists lost options.  "resolved" closes the issues up to
-# VERSION.  "failed" prints the versions with an open issue.  The repository is
-# public, so only issues opened by the workflow count.
+# when LOST_FILE (blocked.txt of prepare-kernel-update.sh) lists lost options.
+# "resolved" closes the issues up to VERSION.  "failed" prints the versions with
+# an open issue.  The repository is public, so only issues opened by the workflow
+# count.
 set -euo pipefail
 export LC_ALL=C
 
@@ -74,9 +75,12 @@ stopped() { # VERSION|- STEP RUN_URL STATUS [LOST_FILE]
   fi
   if [[ -n "$lost" ]]; then
     [[ -f "$lost" && -r "$lost" && -s "$lost" ]] || die "no lost options in $lost"
-    ! command grep -qvE '^lost CONFIG_[A-Za-z0-9_]+ (gone|off)$' "$lost" ||
+    # prepare-kernel-update.sh writes the version first
+    options=$(<"$lost")
+    options=${options#"$version"$'\n'}
+    ! command grep -qvE '^lost CONFIG_[A-Za-z0-9_]+ (gone|off)$' <<<"$options" ||
       die "$lost has a line that is not a lost option"
-    options=$(sed 's/^lost /- /' "$lost")
+    options=${options//lost /- }
     title="linux series $(cut -d. -f1,2 <<<"$version") update stopped"
     body+=$'\n\n'"The new series would lose these options:"$'\n\n'"$options"
   fi
