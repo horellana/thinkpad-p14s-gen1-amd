@@ -32,7 +32,9 @@ of its checks do not change, including the confirmed hash.
 
 ### D3. The site marks what is current
 
-The publication knows both current paths and drops other kernels first. The maximum
+A kernel is current if its version, which its store path shows, is the packaged one. Any
+publication can tell, without computing the path for the other Guix. Other kernels are
+dropped first, and the path being published always stays. The maximum
 rises from three to five, about 150 MB, well within the 1 GB that Pages allows.
 
 ## Risks / Trade-offs
