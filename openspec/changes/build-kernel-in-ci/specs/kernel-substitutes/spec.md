@@ -2,50 +2,47 @@
 
 ## Purpose
 
-Lets the ThinkPad download the kernel built in CI instead of compiling it,
-without giving GitHub the ability to publish a kernel the laptop would trust.
+Lets the ThinkPad download the kernel built in CI instead of compiling it, with
+each kernel on `master` signed and published without manual steps.
 
 ## ADDED Requirements
 
-### Requirement: The signing key stays with the maintainer
+### Requirement: The signing key is only available to the publish job
 
-The substitute signing key SHALL exist only under the maintainer's control. It
-SHALL NOT be stored in a repository, a GitHub secret or a workflow artifact, and
-SHALL be a different key from the one that signs commits. The public key SHALL be
-in the repository.
+The private key SHALL be stored as a secret of a GitHub environment that only
+`master` can use. It SHALL NOT appear in the repository, in logs, in artifacts or in
+the published site, and SHALL be a different key from the one that signs commits.
+The public key SHALL be in the repository.
 
-#### Scenario: GitHub account or repository compromised
-- **WHEN** an attacker can write to the repositories and replaces the published files
-- **THEN** the laptop does not accept them as substitutes, because the attacker cannot sign them
+#### Scenario: Run from another branch
+- **WHEN** a workflow run from a pull request or a branch other than `master` asks for the key
+- **THEN** GitHub does not provide it
 
-### Requirement: Only a verified master build is signed
+#### Scenario: Publish job output
+- **WHEN** the publish job finishes, with or without an error
+- **THEN** its log, artifacts and site do not contain the private key
 
-Before signing, the tool SHALL check that the artifact comes from a successful run
-of the build workflow, started by a push to `master` of this repository; that its
-commit authenticates and is on `master`; and that its store path is the one the
-laptop computes for that commit. It SHALL refuse to sign otherwise.
+### Requirement: A kernel on master is signed and published
 
-#### Scenario: Artifact from a pull request
-- **WHEN** the maintainer asks to sign the artifact of a pull request run
-- **THEN** the tool refuses and signs nothing
+After a push to `master` builds a kernel and its checks pass, CI SHALL sign and
+publish that kernel without manual steps. Before signing it SHALL authenticate the
+commit and check that the archive matches its description.
 
-#### Scenario: Store path differs
-- **WHEN** the artifact's store path is not the one computed locally for the commit
-- **THEN** the tool refuses and shows both paths
+#### Scenario: Kernel update merged
+- **WHEN** a kernel update reaches `master` and its build passes
+- **THEN** the site offers the new kernel, signed
 
-#### Scenario: Archive altered
+#### Scenario: Commit does not authenticate
+- **WHEN** the commit on `master` is not signed by an authorized key
+- **THEN** nothing is signed and the published site does not change
+
+#### Scenario: Archive altered between jobs
 - **WHEN** the archive's hash or size does not match its description
-- **THEN** the tool refuses and signs nothing
+- **THEN** nothing is signed and the published site does not change
 
-### Requirement: Publishing is explicit
-
-Signing SHALL leave the site ready in a local directory and print the command that
-publishes it. Nothing SHALL be published without the maintainer running that
-command.
-
-#### Scenario: Kernel signed
-- **WHEN** signing finishes
-- **THEN** the public site has not changed
+#### Scenario: Pull request
+- **WHEN** a pull request builds the kernel
+- **THEN** nothing is signed or published
 
 ### Requirement: The published kernel is a valid substitute
 

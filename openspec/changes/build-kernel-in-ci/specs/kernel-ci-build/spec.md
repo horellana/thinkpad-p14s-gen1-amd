@@ -26,14 +26,14 @@ be possible to start it by hand.
 - **WHEN** the build or a `post-build` check fails
 - **THEN** the workflow fails and no kernel artifact is uploaded
 
-### Requirement: The build has no authority
+### Requirement: The build cannot sign or publish
 
-The build workflow SHALL run with a read-only token and no secrets. It SHALL NOT
-sign, publish or commit anything.
+The job that builds the kernel SHALL run with a read-only token and no secrets. It
+SHALL NOT sign or publish anything.
 
 #### Scenario: Pull request from a fork
 - **WHEN** a pull request from a fork changes the build workflow or its scripts
-- **THEN** its run has access to no signing key and cannot change what the laptop downloads
+- **THEN** its run has no access to the signing key and publishes nothing
 
 ### Requirement: The built kernel is handed over with its identity
 

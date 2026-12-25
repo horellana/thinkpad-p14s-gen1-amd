@@ -10,14 +10,12 @@ download the kernel instead of compiling it.
 ## What Changes
 
 - New workflow that builds the kernel and runs `post-build` on pull requests and
-  pushes to `master` that change the package or the Guix pin. It keeps the
-  built kernel as an unsigned workflow artifact. It has a read-only token and no
-  secrets.
-- New maintainer script that takes the artifact of a `master` commit, checks
-  where it came from, signs it with a key that stays on the laptop and prepares
-  a static substitute site. Publishing is a separate, explicit step.
-- New public repository, `horellana/guix-substitutes`, served by GitHub Pages.
-  It holds only signed kernels, never the signing key.
+  pushes to `master` that change the package or the Guix pin.
+- On `master` only, a second job signs the built kernel and publishes it on this
+  repository's GitHub Pages site. The signing key is a GitHub secret that only that
+  job can read.
+- The workflow rules change to allow that one secret and the Pages permissions in
+  that one job.
 - Documentation: how to authorize the key, check that a substitute will be used,
   rotate the key and go back to local builds.
 
@@ -32,24 +30,23 @@ Out of scope:
 ## Capabilities
 
 ### New Capabilities
-- `kernel-ci-build`: building and checking the kernel on hosted runners, and
-  handing over the result unsigned.
-- `kernel-substitutes`: verifying, signing, publishing and consuming the built
-  kernel as a Guix substitute.
+- `kernel-ci-build`: building and checking the kernel on hosted runners.
+- `kernel-substitutes`: signing, publishing and consuming the built kernel as a
+  Guix substitute.
 
 ### Modified Capabilities
-
-None. `continuous-integration` is still in the unarchived change
-`add-github-ci`; its rules (read-only token, no secrets, pinned actions,
-timeouts) apply to the new workflow unchanged.
+- `continuous-integration`: the least-privilege rule allows the signing secret and
+  the Pages permissions in the publish job. That capability is still in the
+  unarchived change `add-github-ci`, which must be archived first.
 
 ## Impact
 
-- New: `.github/workflows/kernel-build.yml`, scripts to export, sign and publish,
-  their tests, the public signing key and `docs/substitutes.md`.
-- Changed: `CLAUDE.md` and `README.md`.
-- Outside this repository: the `horellana/guix-substitutes` repository with GitHub
-  Pages, and the substitute URL and public key in the laptop's system
+- New: `.github/workflows/kernel-build.yml`, scripts to export the kernel and make
+  the signed site, their tests, the public signing key and `docs/substitutes.md`.
+- Changed: the workflow rules in `tests/unit/workflows.bats` and its helpers,
+  `CLAUDE.md` and `README.md`.
+- GitHub settings: Pages, and an environment holding the signing key.
+- Outside this repository: the substitute URL and public key in the laptop's system
   configuration.
-- Trust: the laptop accepts a kernel built on GitHub's machines once the
-  maintainer signs it. See `design.md`, D3.
+- Trust: the laptop trusts what GitHub signs. Whoever controls the repository can
+  make it accept any package, not only the kernel. See `design.md`, D3.
