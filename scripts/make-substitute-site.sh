@@ -5,11 +5,15 @@
 #   <store hash>.narinfo      signed with the private key in KEY_FILE
 #   nar/<sha256>.nar.zst      named after its content
 #   kernels.json              the store hashes listed, newest first
+# Only the kernel this checkout's channel builds to is signed, and only without
+# references.
 # A deployment replaces the whole site, so up to two previous kernels of the
 # live site SITE_URL are copied unchanged. The live site is untrusted: what does
 # not check out is dropped with a warning. On failure OUT_DIR is not written.
 #
 # SUBSTITUTE_PUBLIC_KEY overrides keys/substitutes.pub.
+# SUBSTITUTE_EXPECTED_PATH, for tests only, replaces the store path computed
+# from the channel.
 # Needs guix, jq, curl and sha256sum on PATH.
 set -euo pipefail
 
@@ -93,6 +97,19 @@ jq -es --arg hash_re "$hash_re" '
 store_path=$(jq -r .store_path "$description")
 [[ "$store_path" =~ $kernel_re ]] || die "not the kernel package: $store_path"
 new_hash=${BASH_REMATCH[1]}
+# The name alone would let a bad build job have any "kernel" signed, so the
+# path must be the one this commit yields.
+if [[ -n "${SUBSTITUTE_EXPECTED_PATH+set}" ]]; then
+  expected=$SUBSTITUTE_EXPECTED_PATH
+else
+  expected=$(guix repl -L "$repo/channel" -- "$repo/scripts/lib/expected-kernel.scm") ||
+    die "cannot compute the path of this checkout's kernel"
+fi
+[[ "$expected" =~ $kernel_re ]] || die "not a kernel path: '$expected'"
+[[ "$store_path" == "$expected" ]] ||
+  die "the description names $store_path, but this checkout builds $expected"
+jq -e '.references == []' "$description" >/dev/null ||
+  die "the kernel must not have references: $artifact/kernel.json"
 archive_sha256=$(jq -r .archive_sha256 "$description")
 archive_size=$(jq -r .archive_size "$description")
 
