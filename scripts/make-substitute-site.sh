@@ -5,6 +5,7 @@
 #   <store hash>.narinfo      signed with the private key in KEY_FILE
 #   nar/<sha256>.nar.zst      named after its content
 #   kernels.json              the store hashes listed, newest first
+#   index.html                the page that explains the site
 # Only the kernel this checkout's channel builds to is signed, and only without
 # references.
 # A deployment replaces the whole site, so up to two previous kernels of the
@@ -60,7 +61,7 @@ work=''
 filling=0
 cleanup() {
   if ((filling)); then
-    rm -rf "${out:?}"/{nar,nix-cache-info,kernels.json,*.narinfo}
+    rm -rf "${out:?}"/{nar,nix-cache-info,kernels.json,index.html,*.narinfo}
     ((out_existed)) || rmdir "$out" || true
   fi
   [[ -z "$work" ]] || rm -rf "$work"
@@ -149,7 +150,7 @@ field() {
 # keep_previous HASH: add that kernel of the live site, unchanged.
 keep_previous() {
   local hash=$1 narinfo=$work/previous.narinfo download=$work/previous.nar.zst
-  local path url size name sum
+  local path url size name sum content
   rm -f "$narinfo" "$download"
   fetch "$hash.narinfo" "$narinfo" 65536 60 || return 1
   narinfo_helper verify "$public" "$narinfo" || return 1
@@ -159,6 +160,9 @@ keep_previous() {
   [[ "$url" =~ ^nar/([0-9a-f]{64})\.nar\.zst$ ]] || return 1
   name=${BASH_REMATCH[1]}
   size=$(field FileSize "$narinfo") || return 1
+  # The signature does not cover lines after it, and the page shows this one.
+  content=$(field NarHash "$narinfo") || return 1
+  [[ "$content" =~ ^sha256:[0-9a-df-np-sv-z]{52}$ ]] || return 1
   # The kernel is about 30 MB; the bound only limits what the site can make us
   # download.
   fetch "$url" "$download" 268435456 600 || return 1
@@ -197,6 +201,8 @@ done
 
 echo 'StoreDir: /gnu/store' >"$site/nix-cache-info"
 jq -n '{schema: 1, kernels: $ARGS.positional}' --args "${kernels[@]}" >"$site/kernels.json"
+"$repo/scripts/lib/site-index.sh" "$site" "$description" "$public" "$site_url" \
+  >"$site/index.html" || die "cannot write the page"
 
 filling=1
 mkdir -p "$out"

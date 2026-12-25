@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="color-scheme" content="light dark"/>
+<title>Linux kernel for the ThinkPad P14s Gen 1 AMD</title>
+<style>
+:root { color-scheme: light dark; }
+body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 48rem; margin: 0 auto; padding: 1rem; }
+code, pre, td { font-family: ui-monospace, monospace; font-size: 0.9em; }
+code { overflow-wrap: anywhere; }
+pre, .scroll { overflow-x: auto; border: 1px solid GrayText; padding: 0.5rem; }
+th, td { text-align: left; padding: 0.25rem 0.75rem 0.25rem 0; white-space: nowrap; }
+#warning { border: 2px solid; padding: 0.75rem; }
+</style>
+</head>
+<body>
+<h1>Linux kernel for the ThinkPad P14s Gen 1 AMD</h1>
+<p>This is the Linux kernel from kernel.org, packaged for GNU Guix. It is cut down to what one laptop needs: the ThinkPad P14s Gen 1 with an AMD processor. The package is called <code>linux-thinkpad-p14s-gen1-amd</code>.</p>
+<p>This site is a Guix substitute server. It lets Guix download the kernel instead of compiling it. GitHub Actions builds and signs the kernels.</p>
+<p>The source is in the <a href="https://github.com/horellana/thinkpad-p14s-gen1-amd">repository</a>.</p>
+
+<h2>Kernels on this site</h2>
+<p>The newest comes first.</p>
+<div class="scroll">
+<table id="kernels">
+<thead>
+<tr><th>Version</th><th>Store path</th><th>Content hash</th><th>Download</th></tr>
+</thead>
+<tbody>
+@ROWS@
+</tbody>
+</table>
+</div>
+<p>The newest kernel was built from this commit of the repository:</p>
+<p><code id="commit">@COMMIT@</code></p>
+
+<h2>How to use it</h2>
+<p id="warning">Warning: read this before you add the key. Guix trusts an authorized key for everything, not only for this kernel. Whoever holds this key can provide any package, and your system may run it as root. Also, this kernel is made for one laptop model. It may not boot on another machine.</p>
+
+<p>Your system must already take the package from the channel in the repository.</p>
+<p>The server's URL:</p>
+<p><code id="site-url">@SITE_URL@</code></p>
+<p>Its public key. Save it as <code>thinkpad-substitutes.pub</code> next to your system configuration:</p>
+<pre id="public-key">@PUBLIC_KEY@</pre>
+<p>Add the server and the key to your system configuration. If you already list other servers or keys, keep them. Put this server last.</p>
+<pre id="guix-configuration">(define thinkpad-kernel-key
+  (local-file "thinkpad-substitutes.pub"))
+
+;; In the services of your operating-system:
+(guix-service-type config =&gt;
+                   (guix-configuration
+                    (inherit config)
+                    (substitute-urls
+                     (append
+                      %default-substitute-urls
+                      (list "@SITE_URL@")))
+                    (authorized-keys
+                     (append
+                      (list thinkpad-kernel-key)
+                      %default-authorized-guix-keys))))</pre>
+<p>Reconfigure, then restart <code>guix-daemon</code> or reboot. Do this before the kernel update that you want to download.</p>
+<p>After <code>guix pull</code>, this command tells whether the kernel would be downloaded:</p>
+<pre id="dry-run">guix build -n linux-thinkpad-p14s-gen1-amd</pre>
+<p>Read the <a href="https://github.com/horellana/thinkpad-p14s-gen1-amd/blob/master/docs/substitutes.md">full instructions</a> before you start. They also explain how to stop using this site.</p>
+</body>
+</html>
