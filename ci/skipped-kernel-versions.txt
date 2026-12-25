@@ -1,0 +1,6 @@
+# Kernel releases that scripts/pick-kernel-update.sh never offers, for example
+# one that was reverted, so that the next automatic update does not take it
+# again.  Only that exact version is skipped; a later release is still taken.
+#
+# One version per line, as kernel.org writes it: x.y or x.y.z.  Blank lines and
+# "#" comments, also after a version, are allowed; any other line is an error.
