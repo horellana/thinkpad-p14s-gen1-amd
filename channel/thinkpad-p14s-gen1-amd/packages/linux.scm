@@ -20,9 +20,9 @@
   #:use-module (srfi srfi-1)
   #:export (linux-thinkpad-p14s-gen1-amd))
 
-(define %linux-version "7.3.6")
+(define %linux-version "7.3.11")
 
-(define %linux-hash "08spsh8mx1xvc080y2ihs3gqkx91yh551kfnjbxay3valxsx90w1")
+(define %linux-hash "0pn6rzv3zjjn0fy9n7lw9n3z7mrsddk5qkhk7ql73fgk80nv44w1")
 
 (define %linux-source
   (origin
