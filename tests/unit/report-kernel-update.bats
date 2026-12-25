@@ -139,6 +139,48 @@ lost_file() {
   [[ "$(titles | sort)" == $'linux series 7.4 update stopped\nlinux series 7.5 update stopped' ]]
 }
 
+# blocked_file LINE...: a lost-options file with these lines, as
+# prepare-kernel-update.sh writes blocked.txt: the refused version, then the
+# lost options.
+blocked_file() {
+  printf '%s\n' "$@" >"$TEST_ROOT/blocked.txt"
+  echo "$TEST_ROOT/blocked.txt"
+}
+
+@test "CI-T384 the lost-options file may start with the version of the refused series" {
+  stopped 7.4.1 maintained prepare \
+    "$(blocked_file 7.4.1 'lost CONFIG_ALPHA gone' 'lost CONFIG_BETA off')"
+  [[ "$(titles)" == "linux series 7.4 update stopped" ]]
+  local body
+  body=$(body_of "linux series 7.4 update stopped")
+  echo "body: $body"
+  [[ "$body" == *CONFIG_ALPHA* ]]
+  [[ "$body" == *CONFIG_BETA* ]]
+}
+
+# refused_blocked_file LINE...: reporting 7.4.1 with such a file is exit 1.
+refused_blocked_file() {
+  echo "file: $*"
+  report stopped 7.4.1 prepare "$RUN_URL" maintained "$(blocked_file "$@")"
+  [[ "$status" -eq 1 ]]
+  [[ -z "$output" ]]
+  [[ -n "$stderr" ]]
+  [[ "$(issue_count)" -eq 0 ]]
+}
+
+@test "CI-T384 a lost-options file of another version, or without options, is refused" {
+  local lost='lost CONFIG_ALPHA gone' first
+  for first in 7.4.2 7.5.1 7.4 7.4.10 '7.4.1 extra' 7x4x1; do
+    refused_blocked_file "$first" "$lost"
+  done
+  refused_blocked_file "$lost" 7.4.1
+  refused_blocked_file 7.4.1 "$lost" 7.4.1
+  refused_blocked_file "$lost" 7.4.1 "$lost"
+  refused_blocked_file 7.4.1 7.4.1 "$lost"
+  refused_blocked_file 7.4.1
+  [[ "$(gh_writes)" -eq 0 ]]
+}
+
 @test "CI-T385 the issue says that the packaged series is end of life" {
   stopped 7.4.1 ended
   local body
