@@ -242,3 +242,24 @@ Pages may deploy from an environment other than `github-pages`: the README of
 `actions/deploy-pages` v5.0.1 says "you may use a different environment name if
 needed, but this is not recommended". The design keeps one `publish` job with the
 environment `substitutes`.
+
+## Addendum: only the commit's own kernel is signed
+
+Added after the final review: a check of the package name alone would let a bad
+build job get another kernel signed, for example under the path of a future
+version. `scripts/make-substitute-site.sh` computes the expected path with
+`scripts/lib/expected-kernel.scm`; `SUBSTITUTE_EXPECTED_PATH` replaces it in tests.
+
+- CI-T182: the expected path is signed; the helper is not run when the variable is set.
+- CI-T183, CI-T184: another hash or another version is refused, naming both paths.
+- CI-T185 to CI-T187: a helper that fails or prints nothing, garbage, two lines or
+  another package's path refuses.
+- CI-T188: without the variable, the helper runs on this checkout's channel.
+- CI-T189: a description with references is refused.
+- CI-T190: previous kernels are kept although their paths differ.
+- CI-T191: no workflow mentions `SUBSTITUTE_EXPECTED_PATH`.
+- CI-T192 (integration): with the real Guix, a made-up kernel is refused and
+  nothing is built.
+
+CI-T158 now calls the signing helper directly, because the script refuses
+references.

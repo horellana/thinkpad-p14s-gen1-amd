@@ -18,6 +18,7 @@ ss_setup() {
   SS_OUT="$TEST_ROOT/w/out"
   SS_SERVERS=()
   SS_CALLS=0
+  unset SS_EXPECTED
   mkdir -p "$TEST_ROOT/w" "$TEST_ROOT/empty-site"
   cp -R "$SS_KEYS" "$TEST_ROOT/keys"
   export SUBSTITUTE_PUBLIC_KEY="$TEST_ROOT/keys/one/key.pub"

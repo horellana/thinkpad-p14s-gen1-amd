@@ -64,14 +64,26 @@ ss_assert_site() {
 
 # ss_run_script ARGS...: run the script from an empty directory. Fails the test
 # (instead of reporting status 127) when the script does not exist.
+# The tests use made-up kernels, so SUBSTITUTE_EXPECTED_PATH stands in for the
+# one this checkout yields: by default the store_path of the description in
+# ARGS, so that this comparison does not mask what a test checks. SS_EXPECTED
+# overrides it; SS_EXPECTED=none leaves the variable unset.
 ss_run_script() {
   if [[ ! -f "$SS_SCRIPT" ]]; then
     echo "scripts/make-substitute-site.sh does not exist" >&2
     return 1
   fi
+  local expected=${SS_EXPECTED-} environment
+  if [[ -z "$expected" ]]; then
+    expected=$(jq -er .store_path "${1-}/kernel.json" 2>/dev/null) ||
+      expected=$(ss_store_path n)
+  fi
+  environment=("SUBSTITUTE_EXPECTED_PATH=$expected")
+  [[ "$expected" != none ]] || environment=(-u SUBSTITUTE_EXPECTED_PATH)
   mkdir -p "$TEST_ROOT/cwd"
   cd "$TEST_ROOT/cwd" || return 1
-  run --separate-stderr timeout 300 bash "$SS_SCRIPT" "$@" </dev/null
+  run --separate-stderr env "${environment[@]}" \
+    timeout 300 bash "$SS_SCRIPT" "$@" </dev/null
 }
 
 # ss_assert_ok: the last run succeeded.

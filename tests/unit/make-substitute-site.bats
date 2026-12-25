@@ -479,3 +479,141 @@ move_archive_of_a() {
     [[ "$line " == *" --max-time"[\ =][0-9]* ]]
   done < <(command grep '^curl ' "$STUB_LOG")
 }
+
+# Only the kernel this checkout yields is signed. ss_run_script normally sets
+# SUBSTITUTE_EXPECTED_PATH to the description's store path; SS_EXPECTED chooses
+# another, and "none" leaves the helper (stubbed) to compute it.
+
+helper_calls() { command grep '^guix .*expected-kernel\.scm' "$STUB_LOG" || true; }
+
+# assert_names PATH...: the message names each of them.
+assert_names() {
+  local path
+  for path in "$@"; do
+    [[ "$stderr" == *"$path"* ]] || {
+      echo "$path is not named: $stderr" >&2
+      return 1
+    }
+  done
+}
+
+@test "CI-T182 the expected kernel is signed, without running the helper when the variable names it" {
+  ss_artifact n
+  SS_EXPECTED=$(ss_store_path n)
+  ss_run
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW"
+  [[ -z "$(helper_calls)" ]]
+}
+
+@test "CI-T183 a kernel of the same name and version with another hash is refused, naming both paths" {
+  ss_artifact n
+  SS_EXPECTED=$(ss_store_path a)
+  ss_run
+  assert_refused_unsigned
+  assert_names "$(ss_store_path n)" "$(ss_store_path a)"
+}
+
+@test "CI-T184 a kernel of another version is refused, naming both paths" {
+  ss_artifact n
+  SS_EXPECTED=$(ss_store_path n linux-thinkpad-p14s-gen1-amd-7.3.7)
+  ss_run
+  assert_refused_unsigned
+  assert_names "$(ss_store_path n)" "$SS_EXPECTED"
+}
+
+@test "CI-T185 a failing helper refuses, even if it printed the right path" {
+  ss_artifact n
+  SS_EXPECTED=none
+  STUB_EXPECTED_OUTPUT="$(ss_store_path n)"$'\n'
+  export STUB_EXPECTED_OUTPUT STUB_EXPECTED_STATUS=1
+  ss_run
+  assert_refused_unsigned
+  [[ -n "$(helper_calls)" ]]
+}
+
+@test "CI-T186 a helper that prints nothing refuses" {
+  ss_artifact n
+  SS_EXPECTED=none
+  export STUB_EXPECTED_OUTPUT=''
+  ss_run
+  assert_refused_unsigned
+  [[ -n "$(helper_calls)" ]]
+}
+
+@test "CI-T187 a helper that prints garbage or two lines refuses" {
+  local path other printed
+  path=$(ss_store_path n)
+  other=$(ss_store_path a)
+  SS_EXPECTED=none
+  for printed in "error: no such package"$'\n' "$path"$'\n'"$other"$'\n' \
+    "$other"$'\n'"$path"$'\n' "$path/bzImage"$'\n'; do
+    echo "helper prints: $printed"
+    ss_reset
+    ss_artifact n
+    export STUB_EXPECTED_OUTPUT="$printed"
+    ss_run
+    assert_refused_unsigned
+    [[ -n "$(helper_calls)" ]]
+  done
+}
+
+@test "CI-T187 a helper that prints another package's path refuses a description naming it" {
+  ss_artifact n
+  ss_edit ".store_path = \"$(ss_store_path n bash-5.1.16)\""
+  SS_EXPECTED=none
+  STUB_EXPECTED_OUTPUT="$(ss_store_path n bash-5.1.16)"$'\n'
+  export STUB_EXPECTED_OUTPUT
+  ss_run
+  assert_refused_unsigned
+}
+
+@test "CI-T188 without the variable the expected path comes from the helper, run on this checkout's channel" {
+  ss_artifact n
+  SS_EXPECTED=none
+  STUB_EXPECTED_OUTPUT="$(ss_store_path n)"$'\n'
+  export STUB_EXPECTED_OUTPUT
+  ss_run
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW"
+  [[ "$(helper_calls)" == \
+    "guix repl -L $REPO_ROOT/channel -- $REPO_ROOT/scripts/lib/expected-kernel.scm" ]]
+
+  # Its answer decides.
+  ss_reset
+  STUB_EXPECTED_OUTPUT="$(ss_store_path a)"$'\n'
+  ss_run
+  assert_refused_unsigned
+  assert_names "$(ss_store_path n)" "$(ss_store_path a)"
+}
+
+@test "CI-T189 a description with any reference is refused before signing" {
+  local reference
+  for reference in "$(ss_store_path c bash-5.1.16)" "$(ss_store_path n)"; do
+    echo "reference: $reference"
+    ss_reset
+    ss_artifact n
+    ss_edit ".references = [\"$reference\"]"
+    ss_run
+    assert_refused_unsigned
+  done
+}
+
+@test "CI-T190 previous kernels with other paths than the expected one are kept" {
+  ss_artifact n
+  ss_live_kernel a linux-thinkpad-p14s-gen1-amd-7.3.5
+  ss_live_kernel b
+  ss_live_index "$A" "$B"
+  SS_EXPECTED=$(ss_store_path n)
+  ss_run
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW" "$A" "$B"
+  ss_assert_kept a b
+}
+
+@test "CI-T191 no workflow sets or mentions SUBSTITUTE_EXPECTED_PATH" {
+  [[ -f "$REPO_ROOT/.github/workflows/kernel-build.yml" ]]
+  run command grep -rF SUBSTITUTE_EXPECTED_PATH "$REPO_ROOT/.github"
+  echo "$output"
+  [[ "$status" -eq 1 ]]
+}

@@ -8,6 +8,10 @@
 # The "signature" is a sha256 over the public key file and the lines above
 # Signature, so verify rejects an altered narinfo and another public key.
 # STUB_SIGN_FAIL=1 makes sign fail after writing part of the narinfo.
+#
+# Also "guix repl -L CHANNEL -- scripts/lib/expected-kernel.scm": prints
+# STUB_EXPECTED_OUTPUT and exits STUB_EXPECTED_STATUS (default 0). With the
+# former unset the call fails.
 set -euo pipefail
 
 [[ -z "${STUB_LOG:-}" ]] || printf 'guix %s\n' "$*" >>"$STUB_LOG"
@@ -16,6 +20,14 @@ fail() {
   echo "guix stub: $*" >&2
   exit 2
 }
+
+if [[ "${1:-}" == repl && "${2:-}" == -L ]]; then
+  [[ $# -eq 5 && "$3" == */channel && "$4" == -- &&
+    "$5" == */scripts/lib/expected-kernel.scm ]] || fail "unexpected command: $*"
+  [[ -n "${STUB_EXPECTED_OUTPUT+set}" ]] || fail "no expected kernel was set up"
+  printf '%s' "$STUB_EXPECTED_OUTPUT"
+  exit "${STUB_EXPECTED_STATUS:-0}"
+fi
 
 [[ "${1:-}" == repl && "${2:-}" == -- ]] || fail "unexpected command: $*"
 [[ "${3:-}" == */scripts/lib/substitute-narinfo.scm ]] || fail "unexpected script: ${3:-}"

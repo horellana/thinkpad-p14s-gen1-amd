@@ -23,7 +23,7 @@ ss_setup() {
   export PATH="$SS_FIXTURES/bin:$PATH"
   export STUB_LOG="$TEST_ROOT/stub.log"
   : >"$STUB_LOG"
-  unset STUB_SIGN_FAIL STUB_CURL_TIMEOUT
+  unset STUB_SIGN_FAIL STUB_CURL_TIMEOUT STUB_EXPECTED_OUTPUT STUB_EXPECTED_STATUS SS_EXPECTED
 }
 
 # ss_artifact CHAR [TEXT]: write an artifact whose store path has hash CHAR.
@@ -48,14 +48,14 @@ ss_edit() {
   cp "$TEST_ROOT/kernel.json.new" "$SS_ART/kernel.json"
 }
 
-# ss_live_kernel CHAR: put a validly signed previous kernel on the live site,
+# ss_live_kernel CHAR [NAME]: put a validly signed previous kernel on the live site,
 # without listing it.
 ss_live_kernel() {
   local archive="$TEST_ROOT/previous.nar.zst" sum description="$TEST_ROOT/previous.json"
   printf 'previous kernel %s\nabcdefghij\n' "$1" >"$archive"
   sum=$(sha256sum "$archive")
   sum=${sum%% *}
-  jq -n --arg store_path "$(ss_store_path "$1")" \
+  jq -n --arg store_path "$(ss_store_path "$1" "${2-}")" \
     '{store_path: $store_path, nar_hash: ("sha256:" + "2" * 52),
       nar_size: 100, references: []}' >"$description"
   env -u STUB_LOG -u STUB_SIGN_FAIL "$SS_FIXTURES/bin/guix" repl -- \

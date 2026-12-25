@@ -6,7 +6,7 @@
 # Fixtures: tests/fixtures/substitute-site/.
 
 # Variables and output from "run" are per test in bats.
-# shellcheck disable=SC2030,SC2031,SC2154
+# shellcheck disable=SC2030,SC2031,SC2034,SC2154
 
 bats_require_minimum_version 1.5.0
 
@@ -202,18 +202,26 @@ assert_key_refused() {
   ss_assert_restored b
 }
 
+# The script refuses a kernel with references (unit CI-T189), so this one asks
+# the signer itself and serves what it prints.
 @test "CI-T158 references are signed as base names" {
-  local first second signed
+  local first second signed sum site="$TEST_ROOT/site"
   first=$(ss_store_path c bash-5.1.16)
   second=$(ss_store_path d glibc-2.41)
   ss_artifact a a "$first" "$second"
-  ss_publish a "$SS_OUT"
-  ss_assert_ok
-  signed=$(sed '/^Signature:/,$d' "$SS_OUT/$A.narinfo")
+  sum=$(sha256sum "$TEST_ROOT/a/artifact/kernel.nar.zst")
+  mkdir -p "$site/nar"
+  cp "$TEST_ROOT/a/artifact/kernel.nar.zst" "$site/nar/${sum%% *}.nar.zst"
+  echo 'StoreDir: /gnu/store' >"$site/nix-cache-info"
+  guix repl -- "$REPO_ROOT/scripts/lib/substitute-narinfo.scm" sign \
+    "$TEST_ROOT/keys/one/key.sec" "$TEST_ROOT/keys/one/key.pub" \
+    "$TEST_ROOT/a/artifact/kernel.json" "$TEST_ROOT/a/artifact/kernel.nar.zst" \
+    "nar/${sum%% *}.nar.zst" >"$site/$A.narinfo"
+  signed=$(sed '/^Signature:/,$d' "$site/$A.narinfo")
   echo "$signed"
   [[ "$(sed -n 's/^References: //p' <<<"$signed" | tr ' ' '\n' | sort)" == \
     "$(printf '%s\n' "${first##*/}" "${second##*/}" | sort)" ]]
-  ss_serve "$SS_OUT"
+  ss_serve "$site"
   ss_substitute a
   ss_assert_restored a
 }
@@ -254,4 +262,30 @@ assert_secret_absent() {
   ss_publish a "$SS_OUT"
   [[ "$status" -ne 0 && ! -e "$SS_OUT" ]]
   assert_secret_absent "$secret" "$SS_OUT"
+}
+
+# No SUBSTITUTE_EXPECTED_PATH here: the real guix computes this checkout's
+# kernel. The test computes it too, the same way but on its own.
+@test "CI-T192 without the variable a made-up kernel is refused, naming the path the checkout yields, and nothing is built" {
+  local expected other existed=0
+  cat >"$TEST_ROOT/expected.scm" <<'SCM'
+(use-modules (guix store) (guix packages) (guix derivations)
+             (thinkpad-p14s-gen1-amd packages linux))
+(with-store store
+  (display (derivation->output-path
+            (package-derivation store linux-thinkpad-p14s-gen1-amd
+                                #:graft? #f))))
+SCM
+  expected=$(guix repl -L "$REPO_ROOT/channel" -- "$TEST_ROOT/expected.scm")
+  [[ "$expected" == /gnu/store/*-linux-thinkpad-p14s-gen1-amd-* ]]
+  [[ ! -e "$expected" ]] || existed=1
+  # The same name and version, another hash.
+  other="/gnu/store/$(ss_hash a)-${expected#*-}"
+  ss_artifact a a
+  ss_edit a ".store_path = \"$other\""
+  SS_EXPECTED=none
+  ss_publish a "$SS_OUT"
+  ss_assert_refused "$SS_OUT"
+  [[ "$stderr" == *"$expected"* && "$stderr" == *"$other"* ]]
+  [[ "$existed" -eq 1 || ! -e "$expected" ]]
 }
