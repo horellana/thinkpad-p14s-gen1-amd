@@ -68,8 +68,12 @@ period: fixes arrive sooner, and so do regressions.
 `required-options.txt` covers what the laptop needs to boot and work, not everything
 enabled. For a new series the full configurations before and after are compared. Any
 option that was `y` or `m` and is gone or off stops the change, unless it is in a list
-of accepted losses. Known case: 7.4 lacks `ANDROID_BINDER_IPC` and `ANDROID_BINDERFS`,
-which 7.3 has enabled. A renamed option also stops it, which costs one manual decision.
+of accepted losses. A renamed option also stops it, which costs one manual decision.
+
+The list starts with `ANDROID_BINDER_IPC` and `ANDROID_BINDERFS`. 7.3 has them enabled
+and they disappeared from the configuration in a trial update to 7.4; the reason was
+not investigated. They serve Android containers such as Waydroid, which the maintainer
+does not use (2026-12-25).
 
 ### D5. Pause and skip
 
