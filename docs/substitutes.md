@@ -30,8 +30,8 @@ The site holds:
 - the archives, `nar/<sha256>.nar.zst`, about 30 MB each;
 - `kernels.json`, the list of published kernels, newest first;
 - `index.html`, a page for a person who opens the site. It lists the kernels
-  (version, store path, content hash and download size), names the commit of the
-  newest one, and shows the URL, the public key, how to use them and what the
+  (version, store path, content hash and download size), names a commit that
+  gives the newest one, and shows the URL, the public key, how to use them and what the
   key lets its holder do. The publish job writes it from the site's own files.
 
 It holds up to three kernels. The publish job copies the previous ones from the
@@ -243,6 +243,10 @@ Planned:
 4. Start the workflow by hand on `master` (setup step 6).
 5. When the new kernel is on the site, remove the old key from the laptop's
    configuration and reconfigure.
+
+After step 3 the site's kernels no longer verify, so step 4 compiles the kernel
+again: once in `build` and, unless a pull request run of that commit still has
+its kernel, once more in `confirm`.
 
 The publish job drops kernels signed with the old key, so they leave the site
 at that publish. Kernels already in the store stay there.

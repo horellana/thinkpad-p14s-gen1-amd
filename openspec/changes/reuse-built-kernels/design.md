@@ -67,7 +67,8 @@ a compilation.
 - [The CI Guix trusts our key for any package] -> the site is last in the list and
   holds only kernels; its holder can already publish a kernel.
 - [After a key rotation the old signatures do not verify] -> the kernel is compiled
-  once more.
+  again: once by `build` and, unless a pull request run of that commit still has its
+  kernel, once more by `confirm`.
 - [A stored kernel that cannot be used is not replaced] -> that pull request compiles
   on every run until the entry is deleted (`docs/ci.md`) or evicted.
 - [GitHub evicts caches after 7 days without use or above 10 GB] -> one more
