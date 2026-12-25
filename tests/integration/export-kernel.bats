@@ -15,6 +15,8 @@ setup() {
 }
 
 teardown() {
+  # Guix restores directories read-only; bats could not delete them.
+  chmod -R u+w "$TEST_ROOT"
   common_teardown
 }
 
