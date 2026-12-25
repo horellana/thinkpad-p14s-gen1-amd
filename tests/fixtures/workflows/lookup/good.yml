@@ -1,0 +1,15 @@
+name: lookup
+on:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  authenticate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - run: echo lookup

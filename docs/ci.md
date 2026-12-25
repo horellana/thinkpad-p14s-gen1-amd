@@ -7,8 +7,10 @@ for the kernel build.
 ## Workflows
 
 All in `.github/workflows/`. Every one has `permissions: contents: read`
-(the watch job adds `issues: write`, and the kernel publish job adds
-`pages: write` and `id-token: write`), actions pinned to full commit SHAs, a
+(the watch job adds `issues: write`, the kernel publish job adds
+`pages: write` and `id-token: write`, and the jobs that look up earlier runs,
+`authenticate` in `ci.yml` and `confirm` in `kernel-build.yml`, may add
+`actions: read`), actions pinned to full commit SHAs, a
 `timeout-minutes` on every job, no `pull_request_target` and no secrets, except
 the substitute signing key in the kernel publish job.
 `tests/unit/workflows.bats` enforces these rules and runs `actionlint`.

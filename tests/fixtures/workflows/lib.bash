@@ -54,8 +54,9 @@ wf_rule_permissions_top() {
 }
 
 # Jobs grant nothing beyond contents: read, except issues: write on the
-# kernel-watch job of kernel-watch.yml, and pages: write and id-token: write on
-# the publish job of kernel-build.yml.
+# kernel-watch job of kernel-watch.yml, pages: write and id-token: write on the
+# publish job of kernel-build.yml, and actions: read on the jobs that look up
+# earlier runs: authenticate in ci.yml and confirm in kernel-build.yml.
 wf_rule_permissions_jobs() {
   local name=${2:-$(basename "$1")} out
   out=$(wf_jq "$1" --arg file "$name" '
@@ -69,6 +70,9 @@ wf_rule_permissions_jobs() {
                  and (.key == "contents" and .value == "read" | not)
                  and ($file == "kernel-watch.yml" and $j == "kernel-watch"
                       and .key == "issues" and .value == "write" | not)
+                 and (($file == "ci.yml" and $j == "authenticate"
+                       or $file == "kernel-build.yml" and $j == "confirm")
+                      and .key == "actions" and .value == "read" | not)
                  and ($file == "kernel-build.yml" and $j == "publish"
                       and (.key == "pages" or .key == "id-token")
                       and .value == "write" | not))
