@@ -34,7 +34,7 @@
 ## 7. Integration on GitHub
 
 - [x] 7.1 After the maintainer pushes `feat/github-ci` and opens the PR, verify that the four checks run on the PR head, pass, and that the results artifacts are present; record per-job setup and stage times in `docs/results/ci-first-run.md`
-- [ ] 7.2 Trigger `kernel-watch.yml` by hand and verify it opens no duplicate on a second trigger
+- [x] 7.2 Dropped: `kernel-watch.yml` was replaced by `kernel-update.yml` (`publish-kernel-updates-automatically`) before this was tried
 - [ ] 7.3 After `build-p14s-kernel-with-clang-full-lto-znver2` is on `master`, trigger `build-spike.yml` and record its measurements in `docs/results/ci-build-spike.md` with the date and runner image
 
 ## Workflow follow-up

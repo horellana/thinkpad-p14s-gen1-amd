@@ -6,13 +6,19 @@ for the kernel build.
 
 ## Workflows
 
-All in `.github/workflows/`. Every one has `permissions: contents: read`
-(the watch job adds `issues: write`, the kernel publish job adds
-`pages: write` and `id-token: write`, and the jobs that look up earlier runs,
-`authenticate` in `ci.yml` and `confirm` in `kernel-build.yml`, may add
-`actions: read`), actions pinned to full commit SHAs, a
-`timeout-minutes` on every job, no `pull_request_target` and no secrets, except
-the substitute signing key in the kernel publish job.
+All in `.github/workflows/`. Every one has `permissions: contents: read`,
+actions pinned to full commit SHAs, a `timeout-minutes` on every job, no
+`pull_request_target` and no secrets. The only exceptions:
+
+- the kernel publish jobs (`publish` in `kernel-build.yml` and in
+  `kernel-update.yml`): `pages: write`, `id-token: write`, the environment
+  `substitutes` and its secret `SUBSTITUTE_SIGNING_KEY`;
+- jobs that look up earlier runs (`authenticate` in `ci.yml`, `confirm`):
+  `actions: read`;
+- in `kernel-update.yml`: `plan` has `issues: read`, `report` `issues: write`,
+  `advance` `contents: write` (the only job that pushes), and `commit` has the
+  environment `channel-updates` and its secret `KERNEL_UPDATE_SIGNING_KEY`.
+
 `tests/unit/workflows.bats` enforces these rules and runs `actionlint`.
 
 - `ci.yml`: on pull requests to `master` and pushes to `master`. Jobs:
@@ -31,12 +37,11 @@ the substitute signing key in the kernel publish job.
   A PR whose commits are not signed by a key in `.guix-authorizations` fails
   `authenticate`, including any PR from a fork; the maintainer re-signs such
   commits before merging.
-- `kernel-watch.yml`: daily, and by hand (`workflow_dispatch`). Runs
-  `scripts/kernel-watch.sh`, which opens an issue `linux <x.y.z> available`
-  (newer release of the packaged series) or `linux series <x.y> available`
-  (newer series). An issue with the same title, open or closed, suppresses a
-  new one, so close an issue to skip that release. It does not run
-  `update-linux.sh`; update the kernel locally with that script.
+- `kernel-update.yml`: daily, and by hand (`workflow_dispatch`), on `master`.
+  Takes a new kernel.org release: prepares, signs, tests, builds, publishes and
+  only then pushes to `master`; opens an issue if it stops. The repository
+  variable `KERNEL_UPDATE_PAUSED`, set to `true`, pauses it. See
+  `docs/kernel-updates.md`.
 - `kernel-build.yml`: builds or downloads the kernel and checks it, and
   publishes it from `master`. See "Kernel build".
 - `build-spike.yml`: manual only. See "Build spike".
@@ -71,9 +76,11 @@ maintainer reviewing and merging locally with signed commits. Reading the
 introduction from `master` would not help, because the PR can also edit
 `ci.yml`.
 
-The VM tests are not in CI. They stay on the laptop: levels A and B need AMD CPU
-flags (`sse4a`, `clzero`) that the measured Intel runner does not have. Run
-`scripts/verify.sh` locally for those.
+`ci.yml` and `kernel-build.yml` run no VM tests. Levels A and B under KVM stay
+on the laptop: they need AMD CPU flags (`sse4a`, `clzero`) that the measured
+Intel runner does not have. Run `scripts/verify.sh` locally for those. Only
+`kernel-update.yml` boots a kernel in CI: level A, emulated
+(`VM_A_ACCEL=tcg`), in its `build` job. This has not run on a runner yet.
 
 Accepted risk: green CI is enough to merge. A change to `channel/**`, the
 defconfig, `keep-modules.list`, `trim.config` or the LLVM pin can reach
@@ -87,8 +94,8 @@ the package does not read them. Checking it, and running
 
 `kernel-build.yml` runs on pull requests to `master` and pushes to `master`
 that change the package, the kernel.org keys and signatures, the Guix pin, the
-build, reuse, export, confirm and site scripts or the workflow itself (path
-filters), and by hand (`workflow_dispatch`). The timeouts are 90 minutes for
+build, reuse, export, confirm, site and artifact wait scripts or the workflow
+itself (path filters), and by hand (`workflow_dispatch`). The timeouts are 90 minutes for
 `build` and `confirm` and 30 for `publish`. A new push to a pull request
 cancels its older run. On `master` a running job is not cancelled, but GitHub
 keeps only one `publish` job waiting: if a third arrives, the waiting one is
@@ -110,6 +117,11 @@ in 21 min 56 s. Times of this workflow: `docs/results/ci-kernel-build.md`.
   which signs only the hash that `confirm` passed on, and deploys the site to
   GitHub Pages. It uses the environment `substitutes` and its secret
   `SUBSTITUTE_SIGNING_KEY`, and runs one at a time.
+
+Both workflows that publish (`kernel-build.yml` and `kernel-update.yml`) run
+`scripts/wait-for-artifact.sh github-pages` between the upload and the
+deployment, which waits until GitHub lists the uploaded site and fails after
+about two minutes. A deployment failed on 2026-12-25 without this wait.
 
 It is not a required check. With path filters, GitHub would leave a required
 check pending on a pull request that does not start the workflow. Look at it
@@ -329,7 +341,11 @@ current settings page: check each when you apply it.
   `git merge -S`) and push.
 - Require approval for workflow runs from first-time contributors.
 - Require the CI checks (`authenticate`, `unit`, `integration`, `slow`) to pass
-  on `master`. Do not require the `kernel-build` jobs (see "Kernel build").
+  on `master`. Do not require the `kernel-build` jobs (see "Kernel build"). Such
+  a rule must not apply to the token of `kernel-update.yml`: the commit that
+  `advance` pushes has no `ci` run. This has not been tried.
+- For the automatic updates, set up the environment `channel-updates`, the bot's
+  key and `KERNEL_UPDATE_PAUSED` (see `docs/kernel-updates.md`).
 - For the kernel substitutes, set up Pages and the `substitutes` environment
   (see `docs/substitutes.md`).
 - Do not rely on "Require signed commits": GitHub's web-flow signature

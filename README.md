@@ -76,16 +76,24 @@ trim.config              =y cuts applied when regenerating the defconfig
 manifest.scm             tools for tests (manifest-kernel.scm may add the slow-test tools)
 tests/                   bats: unit/, integration/, vm/, stubs/, fixtures/, helpers/
 ci/                      Guix and image pins and scripts for GitHub Actions (see docs/ci.md)
-.github/workflows/       ci.yml, kernel-build.yml, kernel-watch.yml, build-spike.yml
-docs/                    install, ci, substitutes, measurement, modprobed-db, manual-checks, results/
+ci/*.txt                 skipped versions and accepted option losses of the updates
+.github/workflows/       ci.yml, kernel-build.yml, kernel-update.yml, build-spike.yml
+docs/                    install, ci, substitutes, kernel-updates, measurement, modprobed-db,
+                         manual-checks, results/
 openspec/                specs, design and tasks of the change
 ```
 
 ## Updating the kernel
 
-Only with `scripts/update-linux.sh`. It reads kernel.org's `latest_stable`,
-verifies the PGP signature against `keys/` (keeping it in `keys/signatures/`),
-rewrites the version and hash, and builds. Never edit `%linux-version` or `%linux-hash` by hand.
+Updates are meant to be automatic: a daily workflow takes new kernel.org
+releases, so that the laptop only needs `guix pull` and
+`guix system reconfigure`. It has not run on GitHub yet. How to pause it, skip a
+version and go back: [docs/kernel-updates.md](docs/kernel-updates.md).
+
+By hand, only with `scripts/update-linux.sh`. It reads kernel.org's
+`latest_stable` (or takes `--to VERSION`), verifies the PGP signature against
+`keys/` (keeping it in `keys/signatures/`), rewrites the version and hash, and
+builds. Never edit `%linux-version` or `%linux-hash` by hand.
 
 ## Regenerating the defconfig
 
@@ -111,7 +119,8 @@ for VMs, so a default Guix `operating-system` and Guix test VMs build with it.
   `VM_KERNEL_OUT=<kernel output> guix shell -m manifest.scm -- bats -r tests/vm --filter-tags vm,level-a`.
   They skip without `VM_KERNEL_OUT` or `/dev/kvm`; `VM_TESTS_REQUIRED=1` turns
   the skip into a failure. Level A takes `VM_A_*` overrides, see
-  `scripts/vm/run-level-a.sh`.
+  `scripts/vm/run-level-a.sh`; `VM_A_ACCEL=tcg` makes that script emulate the
+  guest instead of using KVM.
 - Build cores: this machine's guix-daemon runs with `--cores=2`. Set
   `KERNEL_BUILD_CORES` (default `nproc`; also `GUIX_BUILD_OPTIONS=--cores=N`)
   to build faster; the repository scripts apply it through
@@ -131,9 +140,9 @@ for VMs, so a default Guix `operating-system` and Guix test VMs build with it.
 GitHub Actions runs on pull requests to `master` and on pushes to `master`:
 channel authentication, then the `unit`, `integration` and `slow` stages of
 `scripts/verify.sh`, on a pinned Guix (`ci/channels.lock`). A push to `master`
-skips those stages if the same commit passed them in its pull request. A daily
-job opens an issue when kernel.org publishes a newer stable kernel. The VM
-tests do not run in CI; they stay local (`scripts/verify.sh`).
+skips those stages if the same commit passed them in its pull request. The VM
+tests of `scripts/verify.sh` stay local; only the kernel update workflow boots a
+kernel in CI, emulated.
 
 Changes that affect the kernel are also built and checked in CI, and from
 `master` the kernel is published as a signed Guix substitute for the

@@ -14,7 +14,14 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
     `required-options.txt`, `check-required-options.sh`.
 - `scripts/`: `update-linux.sh`, `regenerate-defconfig.sh`, `smoke-check.sh`,
   `verify.sh` (with `stages/`), `vm/` (level A and B VM tests),
-  `firmware-allowlist.txt`, `authenticate-channel.sh`, `kernel-watch.sh`,
+  `firmware-allowlist.txt`, `authenticate-channel.sh`,
+  `plan-kernel-update.sh`, `pick-kernel-update.sh`,
+  `prepare-kernel-update.sh`, `offered-version.sh`, `checkout-kernel-update.sh`,
+  `wait-for-narinfo.sh`, `report-kernel-run.sh`,
+  `compare-kernel-options.sh`, `check-kernel-update.sh`,
+  `commit-kernel-update.sh`, `advance-channel.sh`, `report-kernel-update.sh`
+  (the automatic kernel update, see `docs/kernel-updates.md`),
+  `wait-for-artifact.sh` (waits for the uploaded site before a deployment),
   `commit-already-tested.sh` (did a pull request run already pass for this
   commit), `reuse-kernel.sh` (gets an already built kernel into the store),
   `export-kernel.sh` (built kernel to an archive and its description),
@@ -23,8 +30,9 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
   `lib/` (shell and Guile helpers; `site-index.sh` and `site-index.html` write
   the site's page). See `docs/ci.md` and `docs/substitutes.md`.
 - `ci/` (Guix pins and scripts for GitHub Actions: `channels.lock`,
-  `image.lock`, `setup-guix.sh`, `build-image.sh`, `image-manifest.scm`) and
-  `.github/workflows/` (`ci.yml`, `kernel-build.yml`, `kernel-watch.yml`,
+  `image.lock`, `setup-guix.sh`, `build-image.sh`, `image-manifest.scm`, and
+  the lists `skipped-kernel-versions.txt` and `accepted-lost-options.txt`) and
+  `.github/workflows/` (`ci.yml`, `kernel-build.yml`, `kernel-update.yml`,
   `build-spike.yml`). Not
   under `channel/`: `guix pull` of this channel compiles every `.scm` there.
 - `keys/` (kernel.org keyring; `keys/signatures/` holds the verified
@@ -47,6 +55,9 @@ Tools come from `manifest.scm` (bats, shellcheck, ...).
   `KERNEL_SOURCE_TARBALL=<path> guix shell -m manifest.scm -m manifest-kernel.scm -- bats -r tests/integration --filter-tags slow`
   `guix build -S -L "$PWD/channel" linux-thinkpad-p14s-gen1-amd` prints a
   usable tarball path.
+  `tests/integration/kernel-option-losses.bats` also reads
+  `KERNEL_NEXT_SOURCE_TARBALL` (the next series' tarball, optional, no default);
+  unset or not a file, it skips.
 
 - VM (`tests/vm`, tags `vm`, `level-a`, `level-b`): boots the built kernel under
   QEMU/KVM. Level A is a minimal initramfs with ten guest checks (LUKS on
@@ -60,8 +71,10 @@ Tools come from `manifest.scm` (bats, shellcheck, ...).
   the tests skip; `VM_TESTS_REQUIRED=1` makes that a failure. Level A also reads
   `VM_A_*` overrides (`VM_A_TIMEOUT`, `VM_A_CHECK_TIMEOUT`, `VM_A_MEMORY`,
   `VM_A_SMP`, `VM_A_KVM_DEVICE`, `VM_A_WORKDIR`, `VM_A_EXTRA_APPEND`,
-  `VM_A_QEMU`, `VM_A_INITRAMFS`, `VM_A_WAKE_DELAY`); see the header of
-  `scripts/vm/run-level-a.sh`.
+  `VM_A_QEMU`, `VM_A_INITRAMFS`, `VM_A_WAKE_DELAY`, `VM_A_ACCEL`); see the
+  header of `scripts/vm/run-level-a.sh`. `VM_A_ACCEL` is optional, `kvm` when
+  unset; `tcg` emulates the guest (no `/dev/kvm` needed by the script), any
+  other value fails.
 
 Any `guix ... -L` must use an absolute path (`-L "$PWD/channel"` from the repo
 root): linux.scm's `local-file`s resolve against the load path, so a relative
@@ -101,7 +114,11 @@ with this kernel. Every name is also in `keep-modules.list`.
 
 ## Updating the kernel
 
-Only with `scripts/update-linux.sh` (`--no-build` skips the validation build).
+The daily `kernel-update.yml` is meant to take new releases by itself (not run
+on GitHub yet; `docs/kernel-updates.md`). By hand or in that workflow, only with
+`scripts/update-linux.sh` (`--no-build` skips the validation build, `--to
+VERSION` takes that version instead of `latest_stable`, `--save-configs DIR`
+keeps the old and new full configurations on a series change).
 It also stores the verified `linux-<version>.tar.sign` in `keys/signatures/`,
 which `post-build` uses.
 Never edit `%linux-version` or `%linux-hash` in `linux.scm` by hand. The script
@@ -120,7 +137,8 @@ Integration branch: master
 Production branch: master
 
 Topic branches (`feat/*`, `fix/*`, ...) merge straight into `master`, which is
-also the branch users `guix pull`. Merge locally (fast-forward, or
+also the branch users `guix pull`. The only automatic push is the `advance` job
+of `kernel-update.yml`, for kernel updates. Merge locally (fast-forward, or
 `git merge -S`) and push yourself. Never use GitHub's merge buttons (merge
 commit, squash, rebase): those commits are signed by GitHub's web-flow key,
 which `.guix-authorizations` does not list, so `guix pull` of the channel
@@ -144,12 +162,16 @@ Details and maintainer settings: `docs/ci.md`.
   uploads the artifact `kernel`; job `confirm` (`master` only, no secrets) needs
   a second build with the same hash; job `publish` (`master` only) signs it and
   deploys it to GitHub Pages. Not a required check. See `docs/substitutes.md`.
-- The VM tests are not in CI; run `scripts/verify.sh` locally before merging a
+- `ci.yml` and `kernel-build.yml` run no VM tests (only `kernel-update.yml`
+  does, level A emulated); run `scripts/verify.sh` locally before merging a
   change to `channel/**`, the defconfig, `keep-modules.list`, `trim.config` or
   the LLVM pin. Green CI alone is enough to merge (accepted risk).
-- `kernel-watch.yml` (daily): opens a GitHub issue when kernel.org has a newer
-  stable release (`scripts/kernel-watch.sh`). It never runs `update-linux.sh`
-  and commits nothing.
+- `kernel-update.yml` (daily and by hand, `master` only): jobs `plan`,
+  `prepare`, `commit`, `test`, `build`, `confirm`, `publish`, `advance`,
+  `report`. It pushes the bot's signed update to `master` only after the site
+  serves that kernel, and opens an issue when it stops. The repository variable
+  `KERNEL_UPDATE_PAUSED` (optional; unset means not paused), set to `true`,
+  pauses it. See `docs/kernel-updates.md`.
 - `build-spike.yml` (manual only): tries the full-LTO build on a hosted runner
   and records timings; never gates anything. Numbers go to
   `docs/results/ci-build-spike.md` in a signed commit.
@@ -162,17 +184,24 @@ Details and maintainer settings: `docs/ci.md`.
   at the new commit. See `docs/ci.md`.
 - Actions are pinned to full commit SHAs; `tests/unit/workflows.bats` enforces
   that, least-privilege `permissions`, `timeout-minutes`, no
-  `pull_request_target`, no secrets, and a clean `actionlint`. The only
-  exceptions are `issues: write` in `kernel-watch.yml`, `actions: read` in the
-  jobs that look up earlier runs (`authenticate` in `ci.yml`, `confirm` in
-  `kernel-build.yml`), and in the `publish` job of `kernel-build.yml` the secret
-  `SUBSTITUTE_SIGNING_KEY`, the environment `substitutes`, `pages: write` and
-  `id-token: write`.
+  `pull_request_target`, no secrets, and a clean `actionlint`. The exceptions
+  are listed in `docs/ci.md`: `actions: read` for the lookups of earlier runs;
+  the substitute key, `pages: write` and `id-token: write` in the `publish`
+  jobs; the bot's key in `commit`, `contents: write` in `advance` and `issues`
+  access in `plan` and `report` of `kernel-update.yml`.
 - CI tests: `tests/unit/workflows.bats`, `ci-setup.bats`,
   `build-image.bats`,
-  `authenticate-channel.bats`, `kernel-watch.bats`, `verify-ci.bats`,
+  `authenticate-channel.bats`, `verify-ci.bats`,
   `commit-already-tested.bats`, `workflows-lookup.bats`, `workflows-skip.bats`
   (fixtures under `tests/fixtures/`).
+- Update tests: `tests/unit/pick-kernel-update.bats`,
+  `prepare-kernel-update.bats`, `update-linux-to.bats`,
+  `compare-kernel-options.bats`, `check-kernel-update.bats`,
+  `commit-kernel-update.bats`, `advance-channel.bats`,
+  `report-kernel-update.bats`, `wait-for-artifact.bats`, `vm-a-accel.bats`,
+  `workflows-update.bats`, `workflows-replaced.bats`,
+  `tests/integration/bot-key-authentication.bats` and
+  `kernel-option-losses.bats` (slow).
 - Substitute tests: `tests/unit/export-kernel.bats`,
   `make-substitute-site.bats`, `reuse-kernel.bats`, `confirm-kernel.bats`,
   `confirmed-hash.bats`, `site-index.bats`, `site-index-hook.bats`,
@@ -186,6 +215,8 @@ Details and maintainer settings: `docs/ci.md`.
 - English only: code, comments, docs, commit messages.
 - Commits are GPG-signed (`commit.gpgsign` is set in this repository) with
   conventional prefixes: `feat:`, `fix:`, `chore:`, `docs:`, `test:`.
-- `.guix-authorizations` lists the allowed signing key; an unsigned or
-  unauthorized commit breaks `guix pull` for the channel.
-- Pushing and publishing are the user's call. Do not push.
+- `.guix-authorizations` lists the allowed signing keys (the maintainer's and,
+  once set up, the update bot's); an unsigned or unauthorized commit breaks
+  `guix pull` for the channel.
+- Pushing and publishing are the user's call. Do not push. The kernel update
+  workflow is the one exception the user asked for.

@@ -103,6 +103,10 @@ that the level A boot passes on a runner in reasonable time, it becomes a condit
   boot menu, revert, and list the version as skipped.
 - [GitHub account or repository taken over] -> the attacker can change the channel.
   Two-factor authentication; `docs/` describes how to revoke both keys.
+- [A compromised `prepare`, which runs the new tree's Makefiles] -> `commit` checks the
+  patch with the base commit's scripts: only the version, the hash, the signature file
+  and defconfig lines without new text values. A changed `y`/`m` option can still pass;
+  the required options, the hash and the source signature are checked in `build`.
 - [A compromised kernel.org release] -> its signature is checked; its content is not.
 - [Two builds and the tests per release] -> about an hour of runner time, every five
   days on average.
