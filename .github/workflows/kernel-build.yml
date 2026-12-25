@@ -10,11 +10,13 @@ on:
       - ci/image.lock
       - ci/setup-guix.sh
       - scripts/verify.sh
+      - scripts/reuse-kernel.sh
       - scripts/stages/build
       - scripts/stages/post-build
       - scripts/lib/**
       - scripts/export-kernel.sh
       - scripts/make-substitute-site.sh
+      - scripts/confirm-kernel.sh
       - .github/workflows/kernel-build.yml
   push:
     branches: [master]
@@ -26,11 +28,13 @@ on:
       - ci/image.lock
       - ci/setup-guix.sh
       - scripts/verify.sh
+      - scripts/reuse-kernel.sh
       - scripts/stages/build
       - scripts/stages/post-build
       - scripts/lib/**
       - scripts/export-kernel.sh
       - scripts/make-substitute-site.sh
+      - scripts/confirm-kernel.sh
       - .github/workflows/kernel-build.yml
   workflow_dispatch:
 permissions:
@@ -49,12 +53,56 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install Guix
         run: ci/setup-guix.sh
+      # A kernel that was already built is not compiled again. Only pull
+      # requests use the cache: nothing one of them writes is ever signed.
+      - name: Get the published kernel
+        id: published
+        run: >-
+          scripts/reuse-kernel.sh published
+          https://horellana.github.io/thinkpad-p14s-gen1-amd >>"$GITHUB_OUTPUT"
+      - name: Restore the kernel of an earlier run
+        id: cache
+        if: github.event_name == 'pull_request' && steps.published.outputs.source != 'downloaded'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/stored-kernel
+          key: kernel-v1-${{ steps.published.outputs.store_hash }}
+      - name: Get the stored kernel
+        id: stored
+        if: github.event_name == 'pull_request' && steps.cache.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: scripts/reuse-kernel.sh stored "$RUNNER_TEMP/stored-kernel" >>"$GITHUB_OUTPUT"
       - name: Build the kernel and check it
         env:
           VERIFY_RESULTS_DIR: ${{ runner.temp }}/verify-results
         run: scripts/verify.sh --from build --to post-build
       - name: Export the kernel
         run: scripts/export-kernel.sh "$RUNNER_TEMP/kernel"
+      - name: Report where the kernel came from
+        if: ${{ !cancelled() && steps.published.outputs.store_path != '' }}
+        env:
+          JOB_STATUS: ${{ job.status }}
+          STORE_PATH: ${{ steps.published.outputs.store_path }}
+          SOURCE: ${{ steps.stored.outputs.source || steps.published.outputs.source }}
+        run: scripts/reuse-kernel.sh report "$STORE_PATH" "$SOURCE"
+      - name: Copy the kernel for later runs
+        if: >-
+          github.event_name == 'pull_request' &&
+          steps.published.outputs.source != 'downloaded' &&
+          steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: cp -R "$RUNNER_TEMP/kernel/." "$RUNNER_TEMP/stored-kernel"
+      - name: Store the kernel for later runs
+        if: >-
+          github.event_name == 'pull_request' &&
+          steps.published.outputs.source != 'downloaded' &&
+          steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/stored-kernel
+          key: kernel-v1-${{ steps.published.outputs.store_hash }}
       - name: Upload the kernel
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -69,8 +117,38 @@ jobs:
           name: verify-kernel-build
           path: ${{ runner.temp }}/verify-results
           if-no-files-found: warn
-  publish:
+  # The job with the key does not decide alone: a second build of the kernel must
+  # give the same hash. This one holds no secret.
+  confirm:
     needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      nar_hash: ${{ steps.confirm.outputs.nar_hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Install Guix
+        run: ci/setup-guix.sh
+      - name: Download the kernel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel
+          path: ${{ runner.temp }}/kernel
+      - name: Confirm the kernel's hash
+        id: confirm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          scripts/confirm-kernel.sh "$RUNNER_TEMP/kernel/kernel.json" "$GITHUB_SHA"
+          https://horellana.github.io/thinkpad-p14s-gen1-amd >>"$GITHUB_OUTPUT"
+  publish:
+    needs: [build, confirm]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -101,6 +179,7 @@ jobs:
       - name: Sign the kernel and lay out the site
         env:
           SIGNING_KEY: ${{ secrets.SUBSTITUTE_SIGNING_KEY }}
+          SUBSTITUTE_CONFIRMED_HASH: ${{ needs.confirm.outputs.nar_hash }}
         run: |
           umask 077
           key=$(mktemp "$RUNNER_TEMP/signing-key.XXXXXX")

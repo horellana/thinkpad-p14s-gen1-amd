@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Stand-in for sudo: it never gains privileges. Like the runner's sudo, it does
+# not find a command by name, so the caller has to give Guix's full path.
+printf 'sudo %s\n' "$*" >>"$STUB_LOG"
+[[ "${1:-}" == /* ]] || {
+  echo "sudo stub: ${1:-}: command not found" >&2
+  exit 1
+}
+exec "$@"

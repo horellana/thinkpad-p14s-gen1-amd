@@ -74,6 +74,9 @@ The shared slice, file ownership, merge order and checked facts are in
 | CI-T265 | Unit (workflow) | must | Run in the sandbox: the `confirm` step appends the script's lines to `GITHUB_OUTPUT` and fails when the script exits 1 or 3 | No masked status |
 | CI-T266 | Unit (workflow) | must | No `workflow_dispatch` input exists, and no workflow mentions an override | D4 |
 | CI-T267 | Unit (workflow) | must | `scripts/confirm-kernel.sh` starts the workflow, for both events | Path filter |
+| CI-T268 | Unit | must | One listed run cannot be read, another agrees: the build decides (final review) | An unread run may differ |
+| CI-T269 | Unit | should | stderr names a pull request run that could not be read | The reason for the third compilation |
+| CI-T277 | Unit | must | More than five runs listed: never confirmed by them; a difference in the first five still blocks | Same |
 | CI-T275 | GitHub-only | must | Merged new kernel: `source=pull-request`, no third compilation. Record hashes and times | Task 3.1 |
 | CI-T276 | GitHub-only | must | Throwaway branch without `publish`, hash altered: the run fails with both hashes | Task 3.2 |
 

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Guard for tests/integration/confirm-kernel.bats: the real guix (CK_REAL_GUIX)
+# for "repl", "hash" and "describe", so signatures and hashes are Guix's own.
+# "build" never reaches it: it is logged to STUB_LOG, prints CK_BUILD_OUTPUT
+# when that is set and fails otherwise, so no test can start compiling a kernel.
+set -euo pipefail
+
+[[ -z "${STUB_LOG:-}" ]] || printf 'guix %s\n' "$*" >>"$STUB_LOG"
+
+case "${1:-}" in
+  repl | hash | describe) exec "${CK_REAL_GUIX:?}" "$@" ;;
+  build)
+    [[ -n "${CK_BUILD_OUTPUT:-}" ]] || {
+      echo "guix guard: no build in this test" >&2
+      exit 1
+    }
+    printf '%s\n' "$CK_BUILD_OUTPUT"
+    ;;
+  *)
+    echo "guix guard: unexpected command: $*" >&2
+    exit 2
+    ;;
+esac

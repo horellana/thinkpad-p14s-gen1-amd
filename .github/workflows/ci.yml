@@ -13,6 +13,11 @@ jobs:
   authenticate:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.lookup.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,8 +29,17 @@ jobs:
         run: ci/setup-guix.sh
       - name: Authenticate the channel
         run: scripts/authenticate-channel.sh
+      # After a fast-forward merge the pull request already tested this commit.
+      - name: Look up a passed pull request run
+        id: lookup
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tested=$(scripts/commit-already-tested.sh ci.yml "$GITHUB_SHA")" >>"$GITHUB_OUTPUT"
   unit:
     needs: authenticate
+    if: needs.authenticate.outputs.tested != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -47,6 +61,7 @@ jobs:
           if-no-files-found: warn
   integration:
     needs: authenticate
+    if: needs.authenticate.outputs.tested != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -72,6 +87,7 @@ jobs:
           if-no-files-found: warn
   slow:
     needs: authenticate
+    if: needs.authenticate.outputs.tested != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Stub for "gh api ENDPOINT", used by tests/unit/commit-already-tested.bats.
+# Each call appends its arguments, one line, to $GH_CALLS.
+#   GH_STUB_ANSWER  file with the response body (unset: empty body)
+#   GH_STUB_RC      exit status (default 0); the body is printed either way,
+#                   as gh prints the body of an HTTP error
+#   GH_STUB_HANG    seconds to hang after printing the body
+# --jq/-q runs on a successful response with a status of 0, like gh. Anything
+# that would not be a plain GET exits 1.
+set -euo pipefail
+
+printf '%s\n' "$*" >>"${GH_CALLS:?gh stub: GH_CALLS is not set}"
+
+[[ "${1:-}" == api ]] || {
+  echo "gh stub: unsupported command: $*" >&2
+  exit 1
+}
+shift
+
+jq_expr=
+while (($# > 0)); do
+  arg=$1
+  shift
+  case "$arg" in
+    --*=*)
+      set -- "${arg#*=}" "$@"
+      arg=${arg%%=*}
+      ;;
+  esac
+  case "$arg" in
+    --jq | -q) jq_expr=${1:?}; shift ;;
+    --header | -H) shift ;;
+    --method | -X)
+      [[ "${1:?}" == GET ]] || {
+        echo "gh stub: only GET is supported" >&2
+        exit 1
+      }
+      shift
+      ;;
+    -*)
+      echo "gh stub: unsupported flag: $arg" >&2
+      exit 1
+      ;;
+    *) ;;
+  esac
+done
+
+body=${GH_STUB_ANSWER:-/dev/null}
+rc=${GH_STUB_RC:-0}
+
+if [[ -n "${GH_STUB_HANG:-}" ]]; then
+  cat "$body"
+  exec sleep "$GH_STUB_HANG"
+fi
+if ((rc != 0)); then
+  cat "$body"
+  echo "gh: request failed (GH_STUB_RC=$rc)" >&2
+  exit "$rc"
+fi
+if [[ -n "$jq_expr" ]]; then
+  jq -r "$jq_expr" <"$body" || exit 1
+else
+  cat "$body"
+fi

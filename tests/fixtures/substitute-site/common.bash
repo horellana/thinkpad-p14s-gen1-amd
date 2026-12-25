@@ -44,7 +44,7 @@ ss_assert_site() {
     return 1
   }
   command grep -qx 'StoreDir: /gnu/store' "$dir/nix-cache-info" || return 1
-  expected=$'d \nd nar\nf kernels.json\nf nix-cache-info'
+  expected=$'d \nd nar\nf index.html\nf kernels.json\nf nix-cache-info'
   for hash in "$@"; do
     url=$(ss_field "$dir/$hash.narinfo" URL) || return 1
     sum=$(sha256sum "$dir/$url") || return 1
@@ -68,21 +68,39 @@ ss_assert_site() {
 # one this checkout yields: by default the store_path of the description in
 # ARGS, so that this comparison does not mask what a test checks. SS_EXPECTED
 # overrides it; SS_EXPECTED=none leaves the variable unset.
+# SUBSTITUTE_CONFIRMED_HASH is by default the description's nar_hash (a
+# well-formed made-up one when there is none). SS_CONFIRMED overrides it, even
+# when empty; SS_CONFIRMED=none leaves the variable unset.
 ss_run_script() {
   if [[ ! -f "$SS_SCRIPT" ]]; then
     echo "scripts/make-substitute-site.sh does not exist" >&2
     return 1
   fi
-  local expected=${SS_EXPECTED-} environment
+  local expected=${SS_EXPECTED-} confirmed unset=() set=()
   if [[ -z "$expected" ]]; then
     expected=$(jq -er .store_path "${1-}/kernel.json" 2>/dev/null) ||
       expected=$(ss_store_path n)
   fi
-  environment=("SUBSTITUTE_EXPECTED_PATH=$expected")
-  [[ "$expected" != none ]] || environment=(-u SUBSTITUTE_EXPECTED_PATH)
+  if [[ -n "${SS_CONFIRMED+x}" ]]; then
+    confirmed=$SS_CONFIRMED
+  else
+    confirmed=$(jq -er .nar_hash "${1-}/kernel.json" 2>/dev/null) ||
+      confirmed="sha256:$(printf '%052d' 0)"
+  fi
+  # env takes its -u options before any assignment.
+  if [[ "$expected" == none ]]; then
+    unset+=(-u SUBSTITUTE_EXPECTED_PATH)
+  else
+    set+=("SUBSTITUTE_EXPECTED_PATH=$expected")
+  fi
+  if [[ "$confirmed" == none ]]; then
+    unset+=(-u SUBSTITUTE_CONFIRMED_HASH)
+  else
+    set+=("SUBSTITUTE_CONFIRMED_HASH=$confirmed")
+  fi
   mkdir -p "$TEST_ROOT/cwd"
   cd "$TEST_ROOT/cwd" || return 1
-  run --separate-stderr env "${environment[@]}" \
+  run --separate-stderr env "${unset[@]}" "${set[@]}" \
     timeout 300 bash "$SS_SCRIPT" "$@" </dev/null
 }
 

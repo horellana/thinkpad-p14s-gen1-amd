@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Stand-in for guix in tests/unit/confirm-kernel.bats. Calls are logged to
+# STUB_LOG ("guix <args>"). A build also writes its arguments, one per line, to
+# CK_BUILD_ARGS and GUIX_BUILD_OPTIONS to CK_BUILD_ARGS.options.
+#
+#   repl -- .../substitute-narinfo.scm verify KEY NARINFO
+#       the signer stub of tests/fixtures/substitute-site/bin/guix
+#   build ...   prints CK_BUILD_OUTPUT and exits CK_BUILD_STATUS (default 0)
+#   hash -S nar ITEM   (ITEM being a line the build prints) prints
+#       CK_HASH_OUTPUT and exits CK_HASH_STATUS (default 0)
+# Everything else fails.
+set -euo pipefail
+
+[[ -z "${STUB_LOG:-}" ]] || printf 'guix %s\n' "$*" >>"$STUB_LOG"
+
+fail() {
+  echo "guix stub: $*" >&2
+  exit 2
+}
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+case "${1:-}" in
+  repl)
+    [[ "${2:-}" == -- && "${3:-}" == */scripts/lib/substitute-narinfo.scm &&
+      "${4:-}" == verify ]] || fail "unexpected command: $*"
+    exec env -u STUB_LOG bash "$here/../../substitute-site/bin/guix" "$@"
+    ;;
+  build)
+    printf '%s\n' "${@:2}" >"${CK_BUILD_ARGS:?}"
+    printf '%s\n' "${GUIX_BUILD_OPTIONS:-}" >"$CK_BUILD_ARGS.options"
+    echo "guix stub: progress noise" >&2
+    printf '%s' "${CK_BUILD_OUTPUT?}"
+    exit "${CK_BUILD_STATUS:-0}"
+    ;;
+  hash)
+    shift
+    serializer='' item=''
+    while (($# > 0)); do
+      case "$1" in
+        -S | --serializer) serializer=${2:?}; shift 2 ;;
+        --serializer=*) serializer=${1#*=}; shift ;;
+        -S*) serializer=${1#-S}; shift ;;
+        -r | --recursive) serializer=nar; shift ;;
+        -*) fail "hash: unsupported option: $1" ;;
+        *)
+          [[ -z "$item" ]] || fail "hash: two items"
+          item=$1
+          shift
+          ;;
+      esac
+    done
+    [[ "$serializer" == nar ]] || fail "hash: not the nar serializer"
+    if [[ -z "$item" ]] ||
+      ! command grep -qxF -- "$item" <<<"${CK_BUILD_OUTPUT?}"; then
+      fail "hash: not an item the build printed: '$item'"
+    fi
+    printf '%s' "${CK_HASH_OUTPUT?}"
+    exit "${CK_HASH_STATUS:-0}"
+    ;;
+  *) fail "unexpected command: $*" ;;
+esac

@@ -12,12 +12,14 @@ Status on 2026-12-25: in use. The laptop runs a kernel published this way
 The workflow is `.github/workflows/kernel-build.yml` (see `docs/ci.md`). It
 starts on a change that can affect the kernel, and by hand.
 
-On a pull request, the `build` job builds the kernel, runs `post-build` and
+On a pull request, the `build` job gets the kernel (from the site, from an
+earlier run of the pull request, or by compiling it), runs `post-build` and
 uploads it as the artifact `kernel`, kept for 14 days. Nothing is signed or
 published.
 
-On `master` (a push, or a manual run there), the `publish` job runs after
-`build`. It authenticates the commit, checks the archive against its
+On `master` (a push, or a manual run there), the `confirm` job looks for a
+second build of the kernel with the same hash, and the `publish` job runs only if
+it found one. `publish` authenticates the commit, checks the archive against its
 description, signs it and deploys the site to GitHub Pages:
 <https://horellana.github.io/thinkpad-p14s-gen1-amd>
 
@@ -26,7 +28,11 @@ The site holds:
 - `nix-cache-info`;
 - one `<hash>.narinfo` per kernel, signed;
 - the archives, `nar/<sha256>.nar.zst`, about 30 MB each;
-- `kernels.json`, the list of published kernels, newest first.
+- `kernels.json`, the list of published kernels, newest first;
+- `index.html`, a page for a person who opens the site. It lists the kernels
+  (version, store path, content hash and download size), names a commit that
+  gives the newest one, and shows the URL, the public key, how to use them and what the
+  key lets its holder do. The publish job writes it from the site's own files.
 
 It holds up to three kernels. The publish job copies the previous ones from the
 live site. It drops one that does not verify with the current public key. If it
@@ -39,9 +45,24 @@ or downloaded as before.
 
 The signature proves that the holder of the private key signed this store path
 with this content. It does not prove that the content was built from the source
-in this repository, or that GitHub's machines built it honestly. One
-kernel built in CI was the same, byte for byte, as the one built on the laptop
-(`docs/results/kernel-reproducibility.md`); this is not checked for every kernel.
+in this repository, or that GitHub's machines built it honestly.
+
+CI signs a kernel only if a second build, made in another job or run, gave the
+same content hash for the same store path, or if the site already offers that
+path with that hash (see "The second build" in `docs/ci.md`). A difference stops
+the publication.
+
+Two equal builds do not prove that the kernel is good. Both can have:
+
+- the same source, from the same commit;
+- the same compiler and other build inputs;
+- the same runner image on GitHub;
+- this repository, whose workflow and scripts make both builds and compare them;
+- the same GitHub account, which controls all of it.
+
+A fault or an attack in any of these gives two equal hashes. One kernel built in
+CI was also the same, byte for byte, as the one built on the laptop
+(`docs/results/kernel-reproducibility.md`); CI does not compare with the laptop.
 
 Authorizing a key in Guix is not limited to one package. Its holder can provide
 any store item, which the laptop may then install and run as root.
@@ -223,6 +244,10 @@ Planned:
 5. When the new kernel is on the site, remove the old key from the laptop's
    configuration and reconfigure.
 
+After step 3 the site's kernels no longer verify, so step 4 compiles the kernel
+again: once in `build` and, unless a pull request run of that commit still has
+its kernel, once more in `confirm`.
+
 The publish job drops kernels signed with the old key, so they leave the site
 at that publish. Kernels already in the store stay there.
 
@@ -272,7 +297,8 @@ real site.
 Not run: the key rotation, going back to local builds, `--fallback`, the loop
 that lists the site's kernels, and a run from another branch that asks for the
 secret. The GitHub setting names were not checked against the current settings
-pages.
+pages. The `confirm` job and the page have been tested only locally; they have
+not run on GitHub yet.
 
 `tests/integration/substitute-site.bats` checks, with throwaway keys and a local
 HTTP server, that `guix substitute` restores a kernel-named item from such a
