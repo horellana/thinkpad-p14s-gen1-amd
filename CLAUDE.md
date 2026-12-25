@@ -25,7 +25,7 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
   under `channel/`: `guix pull` of this channel compiles every `.scm` there.
 - `keys/` (kernel.org keyring; `keys/signatures/` holds the verified
   `linux-<version>.tar.sign` per version; `keys/substitutes.pub` is the public
-  key of the kernel substitutes, not created yet), `keep-modules.list`, `trim.config`,
+  key of the kernel substitutes), `keep-modules.list`, `trim.config`,
   `manifest.scm`, `tests/`, `docs/`, `openspec/`.
 - No nonguix imports anywhere in `channel/`.
 

@@ -4,9 +4,9 @@ CI builds `linux-thinkpad-p14s-gen1-amd`, signs it and publishes it as a Guix
 substitute, so that the laptop downloads the kernel instead of compiling it.
 Spec and design: `openspec/changes/build-kernel-in-ci/`.
 
-Status: none of this has run on GitHub yet. The Pages site, the `substitutes`
-environment, the key pair and `keys/substitutes.pub` do not exist yet. See
-"What was run" at the end.
+Status on 2026-12-25: the `build` job has run on GitHub. Pages, the `substitutes`
+environment and the key pair exist. Nothing has been published yet. See "What was
+run" at the end.
 
 ## What CI does
 
@@ -40,8 +40,9 @@ or downloaded as before.
 
 The signature proves that the holder of the private key signed this store path
 with this content. It does not prove that the content was built from the source
-in this repository, or that GitHub's machines built it honestly. Nobody has
-compared a kernel built in CI with one built on the laptop, byte for byte.
+in this repository, or that GitHub's machines built it honestly. One
+kernel built in CI was the same, byte for byte, as the one built on the laptop
+(`docs/results/kernel-reproducibility.md`); this is not checked for every kernel.
 
 Authorizing a key in Guix is not limited to one package. Its holder can provide
 any store item, which the laptop may then install and run as root.
@@ -253,10 +254,13 @@ real site.
   "chown: Operation not permitted".
 - `guix build -n` with `-L` on a checkout where the kernel was already built: it
   printed only the store path.
+- Setup steps 1 to 4, for real. The maintainer ran the key commands from a script
+  equal to them. Afterwards the environment accepted only the branch `master`, and
+  the secret was in that environment and not in the repository's secrets. Steps 1
+  and 2 were done with `gh api`, not in the settings pages.
 
-Not run: every `gh` command and GitHub setting, the changes to the system
-configuration, the daemon restart, the commands that read the live
-site, and `guix build -n` against the site. The GitHub setting names were not
+Not run: the `publish` job, the changes to the system configuration, the daemon
+restart, the commands that read the live site, and `guix build -n` against the site. The GitHub setting names were not
 checked against the current settings pages.
 
 `tests/integration/substitute-site.bats` checks, with throwaway keys and a local

@@ -69,7 +69,8 @@ export and site scripts or the workflow itself (path filters), and by hand
 running job is not cancelled, but GitHub keeps only one `publish` job waiting: if
 a third arrives, the waiting one is dropped and its kernel is not published. A
 manual run on `master` publishes the current one. A run of the build spike (2026-12-25, GCC,
-7.3.6) built the kernel in 21 min 56 s.
+7.3.6) built the kernel in 21 min 56 s. Times of this workflow:
+`docs/results/ci-kernel-build.md`.
 
 - `build`: read-only token, no secrets. It runs
   `scripts/verify.sh --from build --to post-build`, then
@@ -86,8 +87,8 @@ It is not a required check. With path filters, GitHub would leave a required
 check pending on a pull request that does not start the workflow. Look at it
 before merging a kernel change.
 
-Setup, trust, key rotation and use on the laptop: `docs/substitutes.md`. It has
-not run on GitHub yet.
+Setup, trust, key rotation and use on the laptop: `docs/substitutes.md`. The
+`publish` job has not run yet.
 
 ## How CI pins Guix
 

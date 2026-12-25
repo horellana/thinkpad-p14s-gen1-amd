@@ -70,7 +70,7 @@ scripts/                 update-linux.sh, regenerate-defconfig.sh, smoke-check.s
                          export-kernel.sh, make-substitute-site.sh
 keys/                    pinned kernel.org signing keys (kernel-org.gpg),
                          signatures/ (verified linux-<version>.tar.sign per version) and
-                         substitutes.pub (kernel substitutes, not created yet)
+                         substitutes.pub (kernel substitutes)
 keep-modules.list        modules kept regardless of what modprobed-db saw
 trim.config              =y cuts applied when regenerating the defconfig
 manifest.scm             tools for tests (manifest-kernel.scm may add the slow-test tools)
@@ -136,7 +136,7 @@ in CI; they stay local (`scripts/verify.sh`).
 
 Changes that affect the kernel are also built in CI, and from `master` the
 kernel is meant to be published as a signed Guix substitute for the
-maintainer's laptop. This has not run on GitHub yet. You do not need it to use
+maintainer's laptop. Nothing has been published yet. You do not need it to use
 the channel: without it, Guix compiles the kernel. Authorizing its key would
 trust its holder with any package, not only the kernel; read
 [docs/substitutes.md](docs/substitutes.md) first.

@@ -31,13 +31,14 @@ and did not use: its `configure` phase is replaced by one that uses this
 repository's defconfig. Guix commit `2e3104e7e3` (2026-12-19, "Enable EROFS
 compression") changed it.
 
-The package no longer inherits that file. A prototype of the change gave the same
-store path, `8z3q2lida9f87xhh2bkdh8xqxfq089c6-...`, with both Guix commits.
+The package no longer inherits that file. With this change both Guix commits give
+the store path `8z3q2lida9f87xhh2bkdh8xqxfq089c6-...`. GitHub built it in run
+51797150117, again with the nar hash above.
 
 A change to the compiler or to another tool of the recipe still changes the path.
 Then `ci/channels.lock` has to follow the laptop's Guix (`docs/ci.md`).
 
 ## What this does not show
 
-One version was compared once. Another version or compiler may behave
-differently.
+One version was compared, built twice on GitHub and once on the laptop. Another
+version or compiler may behave differently.
