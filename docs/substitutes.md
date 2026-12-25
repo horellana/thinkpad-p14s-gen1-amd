@@ -109,17 +109,13 @@ machine's own key is.
 
 ## On the laptop
 
-Copy the public key next to nonguix's:
-
-```sh
-sudo install -m 644 keys/substitutes.pub /etc/guix/thinkpad-substitutes.pub
-```
-
-In `/etc/config.scm`, define it next to `nonguix-key`:
+Copy `keys/substitutes.pub` next to your system configuration, as
+`thinkpad-substitutes.pub`. In the configuration, define it (a relative
+`local-file` is looked up next to the file that names it):
 
 ```scheme
 (define thinkpad-kernel-key
-  (local-file "/etc/guix/thinkpad-substitutes.pub"))
+  (local-file "thinkpad-substitutes.pub"))
 ```
 
 Then add the URL and the key to the `guix-configuration` that already lists
@@ -245,8 +241,8 @@ real site.
 - `guix build -n` with `-L` on a checkout where the kernel was already built: it
   printed only the store path.
 
-Not run: every `gh` command and GitHub setting, the `/etc/guix` and
-`/etc/config.scm` steps, the daemon restart, the commands that read the live
+Not run: every `gh` command and GitHub setting, the changes to the system
+configuration, the daemon restart, the commands that read the live
 site, and `guix build -n` against the site. The GitHub setting names were not
 checked against the current settings pages.
 
