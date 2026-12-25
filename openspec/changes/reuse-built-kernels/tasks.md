@@ -8,7 +8,7 @@
 
 - [x] 2.1 Authorize `keys/substitutes.pub` and get the store path from the site in the `build` job (D1); workflow tests check that no other job or workflow authorizes that key; verify the unit suite and `actionlint` pass
 - [x] 2.2 Report in the run's summary whether the kernel was compiled, downloaded or reused; verify with unit tests for the three cases
-- [ ] 2.3 Verify on GitHub that a manual run on `master` for the published kernel downloads it, passes `post-build` and publishes it again unchanged; record the time in `docs/results/ci-kernel-build.md`
+- [x] 2.3 Verify on GitHub that a manual run on `master` for the published kernel downloads it, passes `post-build` and publishes it again unchanged; record the time in `docs/results/ci-kernel-build.md`
 
 ## 3. Reuse within a pull request
 

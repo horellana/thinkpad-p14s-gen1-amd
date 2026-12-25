@@ -9,4 +9,4 @@
 ## 2. Verify
 
 - [x] 2.1 Open the page made from the real published kernel in a browser, wide and narrow, and show it to the maintainer before publishing
-- [ ] 2.2 After the next publication, verify that the root answers 200 with the page, that its list matches `kernels.json`, and that `guix build -n` still finds the kernel
+- [x] 2.2 After the next publication, verify that the root answers 200 with the page, that its list matches `kernels.json`, and that `guix build -n` still finds the kernel

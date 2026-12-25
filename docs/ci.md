@@ -129,9 +129,10 @@ before merging a kernel change.
 
 Setup, trust, key rotation and use on the laptop: `docs/substitutes.md`.
 First publication: `docs/results/first-substitute.md`. Downloading a
-published kernel took the `build` job to about 2 minutes on GitHub. Reusing a
-stored kernel, the `confirm` job and skipping tests on `master` have been tested
-only locally.
+published kernel took the `build` job to about 2 minutes on GitHub. The `confirm`
+job, with a kernel that the site already had, and skipping tests on `master`
+have worked on GitHub too. Reusing a stored kernel, and `confirm` with a new
+kernel, have been tested only locally.
 
 ### Where the kernel comes from
 
