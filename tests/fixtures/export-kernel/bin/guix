@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Fixture guix for scripts/export-kernel.sh.
+#   build --dry-run -L DIR linux-thinkpad-p14s-gen1-amd: prints $STUB_DRY_PATH,
+#     or, with STUB_DRY=would-build, only says on stderr that it would be built.
+#     A build without --dry-run always fails.
+#   describe -f json: several channels, "guix" last, at $STUB_GUIX_COMMIT.
+#     STUB_DESCRIBE=fail fails; STUB_DESCRIBE=no-guix lists no "guix" channel.
+#   repl [OPTION...] -- .../scripts/lib/export-nar.scm STORE-ITEM ARCHIVE:
+#     copies $STUB_ARCHIVE to ARCHIVE and prints $STUB_META, unless
+#     STUB_HELPER says to misbehave.
+set -euo pipefail
+self=$(readlink -f "${BASH_SOURCE[0]}")
+# shellcheck source=tests/stubs/lib.bash
+. "$(dirname "$self")/../../../stubs/lib.bash"
+stub_log guix "$@"
+
+die() {
+  echo "fixture guix: $*" >&2
+  exit 1
+}
+
+build() {
+  local dry=0 load='' package=''
+  while (($#)); do
+    case $1 in
+      -n | --dry-run) dry=1 ;;
+      -L | --load-path) load=$2; shift ;;
+      --load-path=*) load=${1#*=} ;;
+      -L*) load=${1#-L} ;;
+      -*) ;;
+      *) package=$1 ;;
+    esac
+    shift
+  done
+  ((dry)) || die "refusing to build: only --dry-run is expected"
+  [[ "$load" == /* && -d "$load" ]] || die "no absolute -L directory: '$load'"
+  [[ "$package" == linux-thinkpad-p14s-gen1-amd ]] || die "unexpected package '$package'"
+  if [[ "${STUB_DRY:-}" == would-build ]]; then
+    echo "The following derivation would be built:" >&2
+    echo "  /gnu/store/00000000000000000000000000000000-linux.drv" >&2
+    return 0
+  fi
+  printf '%s\n' "$STUB_DRY_PATH"
+}
+
+describe() {
+  [[ "${STUB_DESCRIBE:-}" != fail ]] || die "describe: fixture failure"
+  [[ "$*" == *json* ]] || die "describe: only the json format is provided"
+  local other='{"name":"nonguix","commit":"1111111111111111111111111111111111111111"}'
+  if [[ "${STUB_DESCRIBE:-}" == no-guix ]]; then
+    printf '[%s]\n' "$other"
+  else
+    printf '[%s,{"name":"guix","url":"https://git.guix.gnu.org/guix.git","commit":"%s"}]\n' \
+      "$other" "$STUB_GUIX_COMMIT"
+  fi
+}
+
+repl() {
+  while (($#)) && [[ "$1" != -- ]]; do shift; done
+  [[ $# -eq 4 ]] || die "repl: expected -- FILE STORE-ITEM ARCHIVE"
+  local file=$2 archive=$4
+  [[ "$file" == */scripts/lib/export-nar.scm && -f "$file" ]] ||
+    die "repl: not the export helper: $file"
+  case ${STUB_HELPER:-ok} in
+    ok)
+      cp "$STUB_ARCHIVE" "$archive"
+      cat "$STUB_META"
+      ;;
+    fail-partial)
+      head -c 5 "$STUB_ARCHIVE" >"$archive"
+      die "export-nar: fixture failure"
+      ;;
+    fail-late)
+      cp "$STUB_ARCHIVE" "$archive"
+      cat "$STUB_META"
+      die "export-nar: fixture failure"
+      ;;
+    empty-metadata) cp "$STUB_ARCHIVE" "$archive" ;;
+    not-json)
+      cp "$STUB_ARCHIVE" "$archive"
+      echo "this is not JSON"
+      ;;
+    truncated-json)
+      cp "$STUB_ARCHIVE" "$archive"
+      head -c 20 "$STUB_META"
+      ;;
+    empty-archive)
+      : >"$archive"
+      cat "$STUB_META"
+      ;;
+    no-archive) cat "$STUB_META" ;;
+    *) die "unknown STUB_HELPER $STUB_HELPER" ;;
+  esac
+}
+
+case ${1:-} in
+  build) shift; build "$@" ;;
+  describe) shift; describe "$@" ;;
+  repl) shift; repl "$@" ;;
+  *) die "unexpected command: $*" ;;
+esac
