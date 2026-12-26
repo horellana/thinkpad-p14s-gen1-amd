@@ -235,16 +235,16 @@ means for the laptop, and the accepted risk, are in "The newest Guix" in
 `docs/substitutes.md`. The pin in `ci/channels.lock` stays the one the tests use
 and is raised by hand.
 
-- `check`: `scripts/newest-guix.sh` asks once for the newest commit of the
-  channel in `ci/channels.lock`; every later job uses that commit, through
+- `check`: `scripts/check-newest-guix.sh` asks once, with
+  `scripts/newest-guix.sh`, for the newest commit of the channel in `ci/channels.lock`; every later job uses that commit, through
   `guix time-machine`, which authenticates it. The job computes the kernel's
   store path and asks the site for its narinfo. If the site offers it, the run
   ends green. If the answer is neither that narinfo nor "not found", the run
   fails and nothing is built.
 - `build`: builds the kernel with that Guix, runs the `post-build` checks and
   the emulated level A boot, and exports it.
-- `confirm`: needs a second build with the same Guix and the same hash (see "The
-  second build"). It has no access to earlier runs.
+- `confirm`: needs a second build with the same store path and hash (see "The
+  second build"). If it compiles, it does so with the same Guix as `build`.
 - `publish`: authenticates the channel, then signs and deploys.
 
 `build`, `confirm` and `publish` are skipped when there is nothing to do. The

@@ -28,7 +28,7 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
   `confirm-kernel.sh` (finds a second build with the same hash),
   `make-substitute-site.sh` (signs it and lays out the static substitute site),
   `newest-guix.sh` (resolves Guix's newest commit and writes a `guix` that runs
-  it),
+  it), `check-newest-guix.sh` (does the site offer the kernel that it computes),
   `lib/` (shell and Guile helpers; `site-index.sh` and `site-index.html` write
   the site's page). See `docs/ci.md` and `docs/substitutes.md`.
 - `ci/` (Guix pins and scripts for GitHub Actions: `channels.lock`,

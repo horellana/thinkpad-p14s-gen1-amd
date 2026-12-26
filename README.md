@@ -67,7 +67,8 @@ channel/                 only Guile modules and their aux files (what guix pull 
                                                   check-required-options.sh
 scripts/                 update-linux.sh, regenerate-defconfig.sh, smoke-check.sh,
                          verify.sh (stages/), vm/ (VM tests), firmware-allowlist.txt,
-                         export-kernel.sh, make-substitute-site.sh, newest-guix.sh
+                         export-kernel.sh, make-substitute-site.sh, newest-guix.sh,
+                         check-newest-guix.sh
 keys/                    pinned kernel.org signing keys (kernel-org.gpg),
                          signatures/ (verified linux-<version>.tar.sign per version) and
                          substitutes.pub (kernel substitutes)

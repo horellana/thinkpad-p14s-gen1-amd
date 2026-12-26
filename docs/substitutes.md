@@ -42,19 +42,28 @@ The site holds:
 - `kernels.json`, the list of published kernels, newest first;
 - `index.html`, a page for a person who opens the site. It lists the kernels
   (version, store path, content hash and download size), names the commit
-  that the newest one belongs to, and shows the URL, the public key, how to use them and what the
-  key lets its holder do. The publish job writes it from the site's own files.
+  that the newest one belongs to, and shows the URL, the public key, how to use
+  them and what the key lets its holder do. The publish job writes it from the
+  site's own files.
 
 It holds up to five kernels. The publish job copies the previous ones from the
-live site. When there are too many, kernels of other versions than the one being
-published leave first, oldest first. The kernel that the pinned Guix computes
-for the published version always stays.
+live site. The kernel being published and the one that the pinned Guix computes
+always stay. When there are too many, the lowest version leaves first and, within
+a version, the one published earliest.
 
 It drops a previous kernel that does not verify with the current public key, or
 whose narinfo or archive is not found (404). A 404 for `kernels.json` means a
 new site: only the new kernel is published. Any other failure to read the live
 site (no connection, a time limit, another HTTP error, an index that is not the
-expected one) fails the publication, and the site does not change.
+expected one) fails the publication after three attempts, and the site does not
+change. "Re-run failed jobs" on that run then publishes without building again,
+while its artifacts exist (14 days).
+
+If the live site stays unreadable, for example because its index has a format
+that the script does not know, every publication fails. The way out is to
+unpublish the site in the repository settings, under Pages: `kernels.json` then
+answers 404 and the next publication starts a new site with one kernel. This has
+not been tried.
 
 Only the kernel is published. The initrd and the rest of the system are built
 or downloaded as before.
@@ -143,7 +152,8 @@ the pinned Guix is accepted.
 
 Accepted risk: there, both builds and the job that holds the key run the newest
 Guix. Guix authenticates it, and the laptop runs the same Guix as root anyway.
-The confirmed hash therefore does not protect against a bad Guix.
+The confirmed hash therefore does not protect against a bad Guix. That Guix is
+downloaded before the step that has the key.
 
 ## Setup by the maintainer
 
