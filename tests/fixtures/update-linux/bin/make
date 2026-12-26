@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fixture stand-in for the kernel's `make olddefconfig` / `make savedefconfig`
-# (the unit manifest has no make). Logs argv to $STUB_LOG. Works in the current
+# Model of the kernel's `make` configuration targets (the unit manifest has no
+# make). Logs argv to $STUB_LOG. Works in the current
 # directory or in -C DIR, on $KCONFIG_CONFIG (default .config).
 # Each fake tree declares its symbol set in ./SYMBOLS (one CONFIG_X=value per
 # line, the symbol's default).
@@ -9,7 +9,18 @@
 #                  from the config (neither "CONFIG_X=..." nor "# CONFIG_X is not set")
 #   listnewconfig  prints the SYMBOLS lines whose symbol is absent from the config
 #   savedefconfig  copies the config to ./defconfig
+#   yes2modconfig  turns CONFIG_X=y into =m for the options listed in MODULAR
 #   anything else  exit 2
+# Optional per-tree files, which model what Kconfig does to a configuration.
+# Without them yes2modconfig changes nothing.
+#   MODULAR                  options (CONFIG_X) that can be modules (tristate)
+#   CHILDREN                 "CHILD PARENT" lines: CHILD leaves the
+#                            configuration unless PARENT is =y
+#   UNKNOWN                  options the tree does not know: olddefconfig and
+#                            yes2modconfig drop them
+#   MODULE_ONLY              options that cannot be built in: =y becomes =m
+#   FAIL_YES2MODCONFIG       yes2modconfig fails
+#   FAIL_FINAL_OLDDEFCONFIG  olddefconfig fails once yes2modconfig has run
 set -euo pipefail
 # shellcheck source=tests/stubs/lib.bash
 . "$(dirname "${BASH_SOURCE[0]}")/../../../stubs/lib.bash"
@@ -45,6 +56,30 @@ missing_symbols() {
   done <SYMBOLS
 }
 
+# resolve: apply the tree's dependency rules to the configuration.
+resolve() {
+  local sym child parent
+  if [[ -f UNKNOWN ]]; then
+    while read -r sym; do
+      [[ -n "$sym" ]] || continue
+      sed -i -e "/^$sym=/d" -e "/^# $sym is not set\$/d" "$config"
+    done <UNKNOWN
+  fi
+  if [[ -f MODULE_ONLY ]]; then
+    while read -r sym; do
+      [[ -n "$sym" ]] || continue
+      sed -i "s/^$sym=y\$/$sym=m/" "$config"
+    done <MODULE_ONLY
+  fi
+  if [[ -f CHILDREN ]]; then
+    while read -r child parent; do
+      [[ -n "$child" ]] || continue
+      command grep -qx "$parent=y" "$config" ||
+        sed -i -e "/^$child=/d" -e "/^# $child is not set\$/d" "$config"
+    done <CHILDREN
+  fi
+}
+
 for target in "${targets[@]}"; do
   case "$target" in
     olddefconfig)
@@ -52,8 +87,30 @@ for target in "${targets[@]}"; do
         echo "make: *** [olddefconfig] Error 2 (fixture)" >&2
         exit 2
       fi
+      if [[ -e FAIL_FINAL_OLDDEFCONFIG && -e .yes2modconfig-ran ]]; then
+        echo "make: *** [olddefconfig] Error 2 (fixture, after yes2modconfig)" >&2
+        exit 2
+      fi
       [[ -f "$config" ]] || { echo "make: no $config" >&2; exit 2; }
       missing_symbols >>"$config"
+      resolve
+      ;;
+    yes2modconfig)
+      if [[ -e FAIL_YES2MODCONFIG ]]; then
+        echo "make: *** [yes2modconfig] Error 2 (fixture)" >&2
+        exit 2
+      fi
+      [[ -f "$config" ]] || { echo "make: no $config" >&2; exit 2; }
+      if [[ -f MODULAR ]]; then
+        while read -r sym; do
+          [[ -n "$sym" ]] || continue
+          sed -i "s/^$sym=y\$/$sym=m/" "$config"
+        done <MODULAR
+      fi
+      resolve
+      if [[ -e FAIL_FINAL_OLDDEFCONFIG ]]; then
+        : >.yes2modconfig-ran
+      fi
       ;;
     listnewconfig)
       [[ -f "$config" ]] || { echo "make: no $config" >&2; exit 2; }

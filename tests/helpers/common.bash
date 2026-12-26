@@ -35,7 +35,8 @@ copy_repo_tree() {
   shift
   local paths=("$@")
   if ((${#paths[@]} == 0)); then
-    paths=(.guix-channel channel scripts keys keep-modules.list trim.config)
+    paths=(.guix-channel channel scripts keys keep-modules.list trim.config
+      builtin-options.list)
   fi
   mkdir -p "$dest"
   for path in "${paths[@]}"; do

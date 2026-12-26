@@ -66,6 +66,11 @@ compare() {
   unpack "$KERNEL_NEXT_SOURCE_TARBALL" "$TEST_ROOT/new"
   expand "$TEST_ROOT/old" "$AUX/p14s-gen1-amd.defconfig"
   expand "$TEST_ROOT/new" "$TEST_ROOT/old/.config"
+  # update-linux.sh converts the new series' configuration the same way
+  bash "$REPO_ROOT/scripts/modules-by-default.sh" "$TEST_ROOT/new" >"$TEST_ROOT/make.log" 2>&1 || {
+    cat "$TEST_ROOT/make.log"
+    return 1
+  }
 
   local list="$REPO_ROOT/ci/accepted-lost-options.txt" name
   compare "$list"

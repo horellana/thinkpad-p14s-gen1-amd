@@ -399,3 +399,85 @@ EOS
   [[ "$(tree_checksum "$UL_REPO")" == "$before" ]]
   ! command grep -q '^guix build' "$STUB_LOG"
 }
+
+# ---------------------------------------------------- modules by default
+
+# refute CMD...: fail when CMD succeeds (a bare "! CMD" does not fail a test).
+refute() {
+  if "$@"; then
+    echo "unexpected success: $*" >&2
+    return 1
+  fi
+}
+
+# modules_call: the log line where update-linux.sh converts the tree of the new
+# series VERSION.
+modules_call() { # VERSION
+  printf '^guix shell -m %s/manifest-kernel\\.scm -- bash %s/scripts/modules-by-default\\.sh [^ ]*/linux-%s$' \
+    "$UL_REPO" "$UL_REPO" "${1//./\\.}"
+}
+
+# line_of PATTERN: number of the first line of the log that matches.
+line_of() {
+  command grep -n -- "$1" "$STUB_LOG" | head -n1 | cut -d: -f1
+}
+
+@test "CM-T10 a driver that a new series builds in by default ends as a module everywhere it is reported" {
+  ul_make_repo 7.3.6
+  UL_SYMBOLS='CONFIG_DEFAULT_BAR=y CONFIG_NEW_DRIVER=y CONFIG_NEW_BOOL=y' \
+    UL_MODULAR='CONFIG_NEW_DRIVER CONFIG_FIXTURE_EXISTING_A' ul_make_release 7.4
+  ul_write_releases 7.4
+
+  ul_run --no-build --save-configs "$TEST_ROOT/configs"
+  echo "$UL_ALL"
+  [[ "$status" -eq 0 ]]
+  local file
+  for file in "$UL_DEFCONFIG" "$TEST_ROOT/configs/new.config"; do
+    echo "file: $file"
+    cat "$file"
+    command grep -qx 'CONFIG_NEW_DRIVER=m' "$file"
+    refute command grep -qx 'CONFIG_NEW_DRIVER=y' "$file"
+    command grep -qx 'CONFIG_NEW_BOOL=y' "$file"
+    # listed in builtin-options.list
+    command grep -qx 'CONFIG_FIXTURE_EXISTING_A=y' "$file"
+  done
+  # the printed list of new symbols shows the final values
+  command grep -qx 'CONFIG_NEW_DRIVER=m' <<<"$output"
+  refute command grep -q 'CONFIG_NEW_DRIVER=y' <<<"$output"
+  command grep -qx 'CONFIG_NEW_BOOL=y' <<<"$output"
+  # converted between olddefconfig and savedefconfig, with the pinned tools
+  local old conv save
+  cat "$STUB_LOG"
+  old=$(line_of '^make .*linux-7\.4 olddefconfig')
+  conv=$(line_of "$(modules_call 7.4)")
+  save=$(line_of '^make .*linux-7\.4 savedefconfig')
+  [[ -n "$old" && -n "$conv" && -n "$save" ]]
+  ((old < conv))
+  ((conv < save))
+}
+
+@test "CM-T11 a point release converts nothing and leaves the defconfig byte-identical" {
+  ul_make_repo 7.3.6
+  UL_MODULAR='CONFIG_FIXTURE_EXISTING_A CONFIG_DEFAULT_BAR' ul_make_release 7.3.7
+  ul_write_releases 7.3.7
+
+  ul_run --no-build
+  [[ "$status" -eq 0 ]]
+  [[ "$(ul_scm_version)" == 7.3.7 ]]
+  refute command grep -q 'yes2modconfig' "$STUB_LOG"
+  refute command grep -q 'modules-by-default' "$STUB_LOG"
+  cmp "$UL_WORK/repo.before/$UL_PKG_DIR/aux-files/p14s-gen1-amd.defconfig" "$UL_DEFCONFIG"
+}
+
+@test "CM-T12 a new series without a listed option fails, names it and changes nothing" {
+  ul_make_repo 7.3.6
+  UL_UNKNOWN='CONFIG_FIXTURE_EXISTING_A' ul_make_release 7.4
+  ul_write_releases 7.4
+  before=$(tree_checksum "$UL_REPO")
+
+  ul_run --no-build
+  echo "$UL_ALL"
+  assert_failed_unchanged
+  command grep -q 'FIXTURE_EXISTING_A' <<<"$stderr"
+  [[ -z "$(ls -A "$TMPDIR")" ]]
+}

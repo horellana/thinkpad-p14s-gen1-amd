@@ -44,4 +44,11 @@ teardown() {
   run bash "$repo/$AUX_REL/check-required-options.sh" "$repo/$AUX_REL/required-options.txt" "$src/.config"
   echo "$output"
   [[ "$status" -eq 0 ]]
+
+  # CM-T16: what was regenerated is already modules by default.
+  cp "$src/.config" "$TEST_ROOT/regenerated.config"
+  run bash "$repo/scripts/modules-by-default.sh" "$src"
+  echo "$output" | tail -n 20
+  [[ "$status" -eq 0 ]]
+  diff "$TEST_ROOT/regenerated.config" "$src/.config"
 }

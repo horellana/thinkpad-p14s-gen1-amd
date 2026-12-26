@@ -26,6 +26,10 @@ teardown() {
   command grep -qx 'CONFIG_EXFAT_FS=m' "$base"
   command grep -qx 'CONFIG_JFS_FS=m' "$base"
   command grep -qx 'CONFIG_NILFS2_FS=m' "$base"
+  # ... and builds these drivers in, which no list of loaded modules can show.
+  command grep -qx 'CONFIG_RAPIDIO=y' "$base"
+  command grep -qx 'CONFIG_FDDI=y' "$base"
+  command grep -qx 'CONFIG_XEN_BLKDEV_FRONTEND=y' "$base"
 
   fixtures="$REPO_ROOT/tests/fixtures/regenerate"
   src="$TEST_ROOT/linux-src"
@@ -33,7 +37,8 @@ teardown() {
   tar -xf "$KERNEL_SOURCE_TARBALL" -C "$src" --strip-components=1
 
   repo="$TEST_ROOT/repo"
-  copy_repo_tree "$repo" scripts/regenerate-defconfig.sh
+  copy_repo_tree "$repo" scripts/regenerate-defconfig.sh scripts/modules-by-default.sh \
+    builtin-options.list
   mkdir -p "$repo/$(dirname "$DEFCONFIG_REL")"
   cp "$fixtures/keep-small.list" "$repo/keep-modules.list"
   cp "$fixtures/trim-small.config" "$repo/trim.config"
@@ -51,4 +56,14 @@ teardown() {
   ! command grep -q '^CONFIG_NILFS2_FS=' "$out"
   ! command grep -q '^CONFIG_DRM_I915=' "$out"
   command grep -qx 'CONFIG_LSM="landlock,yama"' "$out"
+
+  # CM-T15: unused built-in drivers are gone from the expanded configuration.
+  cp "$out" "$src/.config"
+  make -C "$src" olddefconfig >"$TEST_ROOT/make.log" 2>&1
+  local opt left=()
+  for opt in RAPIDIO FDDI XEN_BLKDEV_FRONTEND; do
+    if command grep -Eq "^CONFIG_$opt=[ym]\$" "$src/.config"; then left+=("$opt"); fi
+  done
+  echo "still enabled: ${left[*]}"
+  [[ ${#left[@]} -eq 0 ]]
 }

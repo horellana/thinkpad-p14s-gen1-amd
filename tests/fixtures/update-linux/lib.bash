@@ -70,6 +70,8 @@ ul_make_repo() {
   mkdir -p "$UL_REPO/$UL_PKG_DIR/aux-files"
   ul_write_scm "$1"
   cp "$UL_FIXTURE_DIR/p14s-gen1-amd.defconfig" "$UL_DEFCONFIG"
+  printf 'FIXTURE_EXISTING_A fixture: needed before modules can load\n' \
+    >"$UL_REPO/builtin-options.list"
   # the package's current version is published too (older series symbol set:
   # only the default symbol that exists in every series)
   UL_SYMBOLS='CONFIG_DEFAULT_BAR=y' UL_FAIL_OLDDEFCONFIG='' ul_make_release "$1"
@@ -94,6 +96,8 @@ ul_write_releases_raw() {
 # mirror. UL_FAIL_OLDDEFCONFIG=1 makes `make olddefconfig` fail in that tree.
 # UL_SYMBOLS (default: CONFIG_DEFAULT_BAR=y CONFIG_NEW_SYMBOL_FOO=y) is the
 # tree's symbol set, written to its SYMBOLS file for the fake make.
+# UL_MODULAR and UL_UNKNOWN (space-separated options, default none) write the
+# tree's MODULAR and UNKNOWN files.
 ul_make_release() {
   local ver=$1 major dir tar
   major=${ver%%.*}
@@ -107,6 +111,10 @@ ul_make_release() {
   if [[ "${UL_FAIL_OLDDEFCONFIG:-}" == 1 ]]; then
     : >"$dir/FAIL_OLDDEFCONFIG"
   fi
+  # shellcheck disable=SC2086 # word splitting of the symbol lists is intended
+  if [[ -n "${UL_MODULAR:-}" ]]; then printf '%s\n' $UL_MODULAR >"$dir/MODULAR"; fi
+  # shellcheck disable=SC2086
+  if [[ -n "${UL_UNKNOWN:-}" ]]; then printf '%s\n' $UL_UNKNOWN >"$dir/UNKNOWN"; fi
   (cd "$UL_WORK/build-$ver" && tar --sort=name --mtime=@0 --owner=0 --group=0 \
     --numeric-owner -cf "$tar" "linux-$ver")
   sign_detached "$UL_SIGN_HOME" "$tar" "$UL_MIRROR/v$major.x/linux-$ver.tar.sign"

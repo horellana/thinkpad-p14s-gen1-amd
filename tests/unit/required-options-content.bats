@@ -41,10 +41,28 @@ listed_value() {
   done
 }
 
-@test "required-options.txt requires acpi-cpufreq and hibernation built in" {
+# assert_listed VALUE OPTION...: the list requires CONFIG_<OPTION>=VALUE.
+assert_listed() {
+  local want=$1 opt bad=0
+  shift
+  for opt in "$@"; do
+    if [[ "$(listed_value "$opt")" != "$want" ]]; then
+      echo "CONFIG_$opt must be required as $want, list says: '$(listed_value "$opt")'" >&2
+      bad=1
+    fi
+  done
+  return "$bad"
+}
+
+@test "required-options.txt requires the drivers that can load later as modules" {
   [ -f "$LIST" ]
-  [ "$(listed_value X86_ACPI_CPUFREQ)" = y ]
-  [ "$(listed_value HIBERNATION)" = y ]
+  assert_listed m X86_ACPI_CPUFREQ BLK_DEV_NVME BLK_DEV_DM VFAT_FS
+}
+
+@test "required-options.txt requires what boot, the passphrase prompt and hibernation need built in" {
+  [ -f "$LIST" ]
+  assert_listed y BINFMT_SCRIPT FW_LOADER FB_EFI FRAMEBUFFER_CONSOLE SERIO_I8042 \
+    KEYBOARD_ATKBD TCP_CONG_CUBIC EXT4_FS CRYPTO_XTS HIBERNATION
 }
 
 @test "required-options.txt requires exactly landlock and yama as active LSMs" {

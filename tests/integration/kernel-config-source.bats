@@ -58,7 +58,59 @@ cfg() {
   for opt in DRM_I915 DRM_XE DRM_NOUVEAU IPMI_HANDLER X86_AMD_PSTATE; do
     [ "$(cfg "$TEST_ROOT/out" "$opt")" = unset ]
   done
-  [ "$(cfg "$TEST_ROOT/out" X86_ACPI_CPUFREQ)" = y ]
+  [ "$(cfg "$TEST_ROOT/out" X86_ACPI_CPUFREQ)" = m ]
+}
+
+# names_of VALUE CONFIG: option names of CONFIG, without CONFIG_, set to VALUE.
+names_of() {
+  sed -n "s/^CONFIG_\([A-Za-z0-9_]*\)=$1\$/\1/p" "$2" | sort
+}
+
+# The configuration is converted in the out-of-tree directory, whose generated
+# Makefile runs the source tree's targets, so the source tree stays clean.
+# bats test_tags=slow
+@test "CM-T13 the committed defconfig builds in only the listed options and those that cannot be modules" {
+  require_kernel_source
+  configure "$TEST_ROOT/out"
+  cp "$TEST_ROOT/out/.config" "$TEST_ROOT/committed.config"
+
+  run bash "$REPO_ROOT/scripts/modules-by-default.sh" "$TEST_ROOT/out"
+  echo "$output" | tail -n 20
+  local converted=$status
+
+  local list="$REPO_ROOT/builtin-options.list"
+  [ -f "$list" ]
+  names_of y "$TEST_ROOT/committed.config" >"$TEST_ROOT/builtin"
+  names_of m "$TEST_ROOT/out/.config" >"$TEST_ROOT/modules"
+  local can_be_modules missing
+  can_be_modules=$(comm -12 "$TEST_ROOT/builtin" "$TEST_ROOT/modules")
+  missing=$(comm -23 <(sed -e 's/#.*//' "$list" | awk 'NF { print $1 }' | sort) "$TEST_ROOT/builtin")
+  if [[ -n "$can_be_modules" ]]; then
+    echo "built in but can be a module: ${can_be_modules//$'\n'/ }"
+  fi
+  if [[ -n "$missing" ]]; then
+    echo "listed but not built in: ${missing//$'\n'/ }"
+  fi
+  if ! cmp -s "$TEST_ROOT/committed.config" "$TEST_ROOT/out/.config"; then
+    echo "all differences (< committed, > after modules-by-default.sh):"
+    diff "$TEST_ROOT/committed.config" "$TEST_ROOT/out/.config" | command grep '^[<>]' || true
+  fi
+  [ "$converted" -eq 0 ]
+  [ -z "$can_be_modules" ]
+  [ -z "$missing" ]
+  cmp "$TEST_ROOT/committed.config" "$TEST_ROOT/out/.config"
+}
+
+# Sub-options that exist only while their parent is built in.
+# bats test_tags=slow
+@test "CM-T14 expanded defconfig keeps the ACPI I2C region, the serial console and the battery and thermal sensors" {
+  require_kernel_source
+  configure "$TEST_ROOT/out"
+  local opt
+  for opt in ACPI_I2C_OPREGION SERIAL_8250_CONSOLE POWER_SUPPLY_HWMON THERMAL_HWMON; do
+    echo "CONFIG_$opt=$(cfg "$TEST_ROOT/out" "$opt")"
+    [ "$(cfg "$TEST_ROOT/out" "$opt")" = y ]
+  done
 }
 
 # bats test_tags=slow

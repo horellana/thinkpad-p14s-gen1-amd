@@ -10,7 +10,9 @@
 #    (or VMTEST FAIL s2idle-resume: <detail> when it fails), then VMTEST DONE;
 #  - a failure before the suspend (no s2idle in mem_sleep, rtcwake failing)
 #    ends in FAIL s2idle-resume and DONE without writing the state;
-#  - boot 3 runs no other check and calls no tool but rtcwake;
+#  - boot 3 runs no other check and calls no tool but rtcwake and modprobe of
+#    rtc_cmos and button (the clock that wakes it, and the wake button), both
+#    before rtcwake; a failing modprobe changes nothing;
 #  - boot 1 never touches mem_sleep, never calls rtcwake and prints HIBERNATE
 #    right after PASS usb-net.
 # Order is observed through a fifo standing in for sys/power/state: the reader
@@ -137,7 +139,40 @@ run_guest_observed() {
   [[ "$(cat "$R/sys/power/state")" == freeze ]]
   [[ "$(cat "$R/sys/power/mem_sleep")" == s2idle ]]
   [[ -s "$GSTUB_LOG" ]]
-  ! command grep -qv '^rtcwake ' "$GSTUB_LOG"
+  ! command grep -Evq '^(rtcwake |modprobe( -[a-z]+)* (rtc_cmos|button)$)' "$GSTUB_LOG"
+}
+
+# line_of PATTERN: number of the first guest tool call that matches.
+line_of() {
+  command grep -En -- "$1" "$GSTUB_LOG" | head -n1 | cut -d: -f1
+}
+
+# assert_modules_before_rtcwake: rtc_cmos and button were loaded, then rtcwake.
+assert_modules_before_rtcwake() {
+  local mod at wake
+  cat "$GSTUB_LOG"
+  wake=$(line_of '^rtcwake ')
+  [[ -n "$wake" ]]
+  for mod in rtc_cmos button; do
+    at=$(line_of "^modprobe( -[a-z]+)* $mod\$")
+    [[ -n "$at" ]] || { echo "no modprobe of $mod"; return 1; }
+    ((at < wake)) || { echo "$mod loaded after rtcwake"; return 1; }
+  done
+}
+
+@test "CM-T18 boot 3 loads rtc_cmos and button before it arms the clock" {
+  run_guest
+  echo "stderr: $stderr"
+  assert_modules_before_rtcwake
+}
+
+@test "CM-T18 boot 3 still suspends and passes when every modprobe fails" {
+  export GSTUB_MODPROBE_MODE=fail
+  run_guest
+  echo "stderr: $stderr"
+  [[ "$output" == $'VMTEST SUSPEND\nVMTEST PASS s2idle-resume\nVMTEST DONE' ]]
+  [[ "$(cat "$R/sys/power/state")" == freeze ]]
+  assert_modules_before_rtcwake
 }
 
 @test "boot 3 arms the RTC with rtcwake -m no after selecting s2idle and before announcing the suspend" {
