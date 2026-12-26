@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# git, except that the newest commit of Guix comes from $SIM/newest-commit and
+# nothing is asked of Guix's server. SIM_LSREMOTE_FAIL=1: it cannot be reached.
+set -euo pipefail
+for arg in "$@"; do
+  [[ "$arg" == ls-remote ]] || continue
+  if [[ " $* " == *" $SIM_GUIX_URL "* ]]; then
+    printf '%s\tls-remote\t\t%s\n' "$SIM_JOB" "$*" >>"$SIM/log"
+    if [[ -n "${SIM_LSREMOTE_FAIL:-}" ]]; then
+      echo "fatal: unable to access '$SIM_GUIX_URL'" >&2
+      exit 128
+    fi
+    printf '%s\trefs/heads/master\n' "$(<"$SIM/newest-commit")"
+    exit 0
+  fi
+done
+exec "$SIM_REAL_GIT" "$@"

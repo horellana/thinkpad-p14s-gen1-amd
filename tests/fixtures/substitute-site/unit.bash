@@ -24,6 +24,7 @@ ss_setup() {
   export STUB_LOG="$TEST_ROOT/stub.log"
   : >"$STUB_LOG"
   unset STUB_SIGN_FAIL STUB_CURL_TIMEOUT STUB_EXPECTED_OUTPUT STUB_EXPECTED_STATUS SS_EXPECTED
+  unset STUB_HTTP STUB_NEWEST_COMMIT STUB_NEWEST_OUTPUT STUB_NEWEST_STATUS SUBSTITUTE_GUIX_COMMIT
 }
 
 # ss_artifact CHAR [TEXT]: write an artifact whose store path has hash CHAR.
@@ -37,7 +38,8 @@ ss_artifact() {
     --arg nar_hash "sha256:$(ss_hash 1)11111111111111111111" \
     --arg sha "${sum%% *}" \
     --argjson size "$(stat -c %s "$SS_ART/kernel.nar.zst")" \
-    '{commit: ("a" * 40), guix_commit: ("b" * 40), store_path: $store_path,
+    --arg guix_commit "$(ss_pinned_guix)" \
+    '{commit: ("a" * 40), guix_commit: $guix_commit, store_path: $store_path,
       nar_hash: $nar_hash, nar_size: 4096, archive_sha256: $sha,
       archive_size: $size, references: []}' >"$SS_ART/kernel.json"
 }
@@ -91,6 +93,13 @@ ss_assert_kept() {
     cmp "$SS_LIVE/$(ss_hash "$c").narinfo" "$SS_OUT/$(ss_hash "$c").narinfo" || return 1
     cmp "$SS_LIVE/$url" "$SS_OUT/$url" || return 1
   done
+}
+
+# ss_over_http: the live site is read over HTTPS from now on (see bin/curl), so
+# that it can answer with a status.
+ss_over_http() {
+  SS_URL=https://site.test
+  export STUB_HTTP_ROOT=$SS_LIVE
 }
 
 ss_run() { ss_run_script "$SS_ART" "$SS_KEY" "$SS_OUT" "$SS_URL"; }

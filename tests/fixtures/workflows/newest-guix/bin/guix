@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# The Guix of a job that ran ci/setup-guix.sh, which is the one of
+# ci/channels.lock. "guix time-machine -C CHANNELS -- ..." runs the same
+# commands with another revision. A revision decides the store path of the
+# kernel: newer ones than the pinned one give another, unless SIM_RECIPE=same.
+# Calls that matter are lines "job<TAB>event<TAB>Guix commit<TAB>detail" in
+# $SIM/log; anything unknown fails.
+#
+#   SIM_RECIPE        same: every revision computes the pinned path
+#   SIM_UNAUTHENTIC   1: the newest commit does not authenticate
+#   SIM_BUILD_FAILS   the job whose "guix build" fails
+#
+# A "kernel-build" record is one "guix build" without --dry-run; it compiles
+# only the first time in a job.
+#   SIM_IRREPRODUCIBLE the job in which the built kernel has another hash
+set -euo pipefail
+
+refuse() {
+  echo "sim: guix: $*" >&2
+  exit 1
+}
+
+[[ -e "$SIM_JOBDIR/guix" ]] || refuse "not installed in job $SIM_JOB"
+repo=$GITHUB_WORKSPACE
+lock=$repo/ci/channels.lock
+commit_of() { sed -nE 's/.*\(commit "([0-9a-f]{40})"\).*/\1/p' "$1"; }
+without_commit() { sed -E 's/\(commit "[0-9a-f]{40}"\)/(commit "?")/' "$1"; }
+pinned=$(commit_of "$lock")
+in_use=$pinned
+
+record() { # EVENT DETAIL...
+  local event=$1
+  shift
+  local detail="$*"
+  printf '%s\t%s\t%s\t%s\n' "$SIM_JOB" "$event" "$in_use" "${detail//[$'\t\n']/ }" >>"$SIM/log"
+}
+
+# path: the kernel of this checkout, as the revision in use computes it.
+path() {
+  local version revision=$in_use hash
+  version=$(sed -n 's/^(define %linux-version "\([^"]*\)")$/\1/p' \
+    "$repo/channel/thinkpad-p14s-gen1-amd/packages/linux.scm")
+  [[ "${SIM_RECIPE:-}" != same ]] || revision=$pinned
+  hash=$(printf '%s:%s' "$revision" "$version" | sha256sum | tr e z)
+  echo "/gnu/store/${hash:0:32}-linux-thinkpad-p14s-gen1-amd-$version"
+}
+
+while [[ "${1:-}" == time-machine ]]; do
+  shift
+  channels=''
+  while (($# > 0)) && [[ "$1" != -- ]]; do
+    case $1 in
+      -C | --channels) channels=$2; shift 2 ;;
+      --channels=*) channels=${1#*=}; shift ;;
+      -q | --quiet) shift ;;
+      # --disable-authentication ends here, among others
+      *) refuse "time-machine: unsupported: $1" ;;
+    esac
+  done
+  [[ "${1:-}" == -- && -r "$channels" ]] || refuse "time-machine: no channels file"
+  shift
+  [[ "$(without_commit "$channels")" == "$(without_commit "$lock")" ]] ||
+    refuse "time-machine: the channels file is not ci/channels.lock at another commit"
+  in_use=$(commit_of "$channels")
+  if [[ "$in_use" != "$pinned" ]]; then
+    command grep -qx "$in_use" "$SIM/newest-history" || refuse "no such commit: $in_use"
+    [[ -z "${SIM_UNAUTHENTIC:-}" ]] ||
+      refuse "commit $in_use is not signed by an authorized key"
+  fi
+  record time-machine "$*"
+done
+
+case "${1:-}" in
+  describe)
+    jq -n --arg commit "$in_use" '[{name: "guix", commit: $commit}]'
+    ;;
+  repl)
+    shift
+    [[ "${1:-}" != -L ]] || shift 2
+    [[ "${1:-}" == -- ]] || refuse "repl: $*"
+    case "${2:-}" in
+      */scripts/lib/expected-kernel.scm)
+        record compute "$(path)"
+        path
+        ;;
+      */scripts/lib/substitute-narinfo.scm)
+        shift 2
+        if [[ "$1" == sign ]]; then
+          stat -c %a -- "$2" >"$SIM/rec/site.mode"
+          cat -- "$2" >"$SIM/rec/site.content"
+          realpath -m -- "$2" >"$SIM/rec/site.path"
+          record sign-site "$(jq -r .store_path "$4")"
+        fi
+        exec env -u STUB_LOG -u STUB_SIGN_FAIL \
+          "$SIM_FIXTURES/../../substitute-site/bin/guix" repl -- /scripts/lib/substitute-narinfo.scm "$@"
+        ;;
+      *) refuse "repl: unknown helper: ${2:-}" ;;
+    esac
+    ;;
+  build)
+    shift
+    dry=0 target=''
+    while (($# > 0)); do
+      case "$1" in
+        -L | --load-path) shift 2 ;;
+        -n | --dry-run) dry=1; shift ;;
+        --load-path=* | --cores=* | -c[0-9]* | --substitute-urls=* | --fallback) shift ;;
+        linux-thinkpad-p14s-gen1-amd) target=$1; shift ;;
+        *) refuse "unsupported: build $1" ;;
+      esac
+    done
+    [[ -n "$target" ]] || refuse "build of what?"
+    if ((!dry)); then
+      record kernel-build "$(path)"
+      [[ "$SIM_JOB" != "${SIM_BUILD_FAILS:-}" ]] || refuse "the build failed"
+      path >>"$SIM_JOBDIR/built"
+    fi
+    path
+    ;;
+  hash)
+    [[ "${2:-}" == -S && "${3:-}" == nar && $# -eq 4 ]] || refuse "unsupported: $*"
+    command grep -qxF "$4" "$SIM_JOBDIR/built" || refuse "not in the store: $4"
+    seed=$4
+    [[ "$SIM_JOB" != "${SIM_IRREPRODUCIBLE:-}" ]] || seed+=other
+    hash=$(printf '%s' "$seed" | sha256sum | tr e z)
+    echo "${hash:0:52}"
+    ;;
+  shell)
+    shift
+    export SIM_MANIFEST_SHELL=1
+    while (($# > 0)) && [[ "$1" != -- ]]; do
+      case "$1" in
+        --pure) shift ;;
+        -m | --manifest) shift 2 ;;
+        --manifest=*) shift ;;
+        *) refuse "unsupported: shell $1" ;;
+      esac
+    done
+    (($# > 1)) || refuse "shell needs -- and a command"
+    shift
+    exec "$@"
+    ;;
+  *) refuse "unsupported: $*" ;;
+esac

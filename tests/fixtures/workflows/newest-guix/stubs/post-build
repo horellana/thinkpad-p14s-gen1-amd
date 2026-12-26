@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# scripts/stages/post-build: records the kernel it is asked to check. It must be
+# one this job built. SIM_POSTBUILD=1: a check fails.
+set -euo pipefail
+# shellcheck source=tests/fixtures/workflows/sim/stubs/lib.bash
+. "$(dirname "${BASH_SOURCE[0]}")/../sim-stub-lib.bash"
+out=${VERIFY_KERNEL_OUT:?VERIFY_KERNEL_OUT is not set}
+record post-build "$out"
+command grep -qxF "$out" "$SIM_JOBDIR/built" || refuse "not built here: $out"
+exit "${SIM_POSTBUILD:-0}"

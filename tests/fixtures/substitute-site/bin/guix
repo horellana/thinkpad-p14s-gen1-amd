@@ -12,6 +12,12 @@
 # Also "guix repl -L CHANNEL -- scripts/lib/expected-kernel.scm": prints
 # STUB_EXPECTED_OUTPUT and exits STUB_EXPECTED_STATUS (default 0). With the
 # former unset the call fails.
+#
+# The Guix of that name on PATH is the one of ci/channels.lock. Any of the above
+# can also run as "guix time-machine -C CHANNELS -- ...": CHANNELS must be
+# ci/channels.lock with only the commit replaced (so the introduction stays),
+# and for the commit STUB_NEWEST_COMMIT the path helper prints
+# STUB_NEWEST_OUTPUT and exits STUB_NEWEST_STATUS.
 set -euo pipefail
 
 [[ -z "${STUB_LOG:-}" ]] || printf 'guix %s\n' "$*" >>"$STUB_LOG"
@@ -21,9 +27,39 @@ fail() {
   exit 2
 }
 
+lock=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)/ci/channels.lock
+commit_of() { sed -nE 's/.*\(commit "([0-9a-f]{40})"\).*/\1/p' "$1"; }
+without_commit() { sed -E 's/\(commit "[0-9a-f]{40}"\)/(commit "?")/' "$1"; }
+pinned=$(commit_of "$lock")
+in_use=$pinned
+while [[ "${1:-}" == time-machine ]]; do
+  shift
+  channels=''
+  while (($# > 0)) && [[ "$1" != -- ]]; do
+    case $1 in
+      -C | --channels) channels=$2; shift 2 ;;
+      --channels=*) channels=${1#*=}; shift ;;
+      -q | --quiet) shift ;;
+      # --disable-authentication ends here, among others
+      *) fail "time-machine: unsupported: $1" ;;
+    esac
+  done
+  [[ "${1:-}" == -- && -r "$channels" ]] || fail "time-machine: no channels file"
+  shift
+  [[ "$(without_commit "$channels")" == "$(without_commit "$lock")" ]] ||
+    fail "time-machine: the channels file is not ci/channels.lock at another commit"
+  in_use=$(commit_of "$channels")
+  [[ "$in_use" == "$pinned" || "$in_use" == "${STUB_NEWEST_COMMIT:-}" ]] ||
+    fail "time-machine: unknown Guix: $in_use"
+done
+
 if [[ "${1:-}" == repl && "${2:-}" == -L ]]; then
   [[ $# -eq 5 && "$3" == */channel && "$4" == -- &&
     "$5" == */scripts/lib/expected-kernel.scm ]] || fail "unexpected command: $*"
+  if [[ "$in_use" != "$pinned" ]]; then
+    printf '%s' "${STUB_NEWEST_OUTPUT-}"
+    exit "${STUB_NEWEST_STATUS:-0}"
+  fi
   [[ -n "${STUB_EXPECTED_OUTPUT+set}" ]] || fail "no expected kernel was set up"
   printf '%s' "$STUB_EXPECTED_OUTPUT"
   exit "${STUB_EXPECTED_STATUS:-0}"

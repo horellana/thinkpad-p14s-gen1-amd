@@ -250,27 +250,35 @@ cache_sample() {
 
 @test "CI-T223 only the build job asks for kernels, and nothing else trusts the site" {
   wf_need "$KBUILD"
-  # kernel-update.yml publishes too, so it names the site; it is checked below.
-  local others="$TEST_ROOT/others" f
+  # kernel-update.yml and kernel-newest-guix.yml publish too, so they name the
+  # site; they are checked below.
+  local others="$TEST_ROOT/others" f row file jobs
   mkdir -p "$others"
   while IFS= read -r f; do
-    [[ "${f##*/}" == kernel-update.yml ]] || cp "$f" "$others/"
+    case ${f##*/} in
+      kernel-update.yml | kernel-newest-guix.yml) ;;
+      *) cp "$f" "$others/" ;;
+    esac
   done < <(wf_real "$WF_DIR")
   run rk_trust_violations "$others" "$REPO_ROOT/ci/setup-guix.sh"
   echo "$output"
   [[ "$status" -eq 0 && -z "$output" ]]
-  if [[ -f "$WF_DIR/kernel-update.yml" ]]; then
+  # FILE:JOBS, the jobs of that file that may name the site.
+  for row in 'kernel-update.yml:confirm publish advance' \
+    'kernel-newest-guix.yml:check confirm publish'; do
+    file=$WF_DIR/${row%%:*} jobs=${row#*:}
+    [[ -f "$file" ]] || continue
     run command grep -E 'reuse-kernel\.sh|substitutes\.pub|archive[[:space:]]+--authorize' \
-      "$WF_DIR/kernel-update.yml"
+      "$file"
     echo "$output"
     [[ "$status" -eq 1 ]]
-    [[ "$(wf_jq "$WF_DIR/kernel-update.yml" --arg site "$RK_SITE" '
+    [[ "$(wf_jq "$file" --arg site "$RK_SITE" --arg may "$jobs" '
       [ (del(.jobs) | .. | strings | select(contains($site))),
         (.jobs | to_entries[]
-         | select(.key | IN("confirm", "publish", "advance") | not)
+         | select(.key as $k | $may | split(" ") | index($k) == null)
          | select([.value | .. | strings | contains($site)] | any) | .key) ]
       | length')" == 0 ]]
-  fi
+  done
   [[ "$(wf_jq "$KBUILD" '[.jobs.build.steps[].run // empty
     | select(test("reuse-kernel\\.sh"))] | length')" -ge 1 ]]
 }

@@ -782,6 +782,7 @@ SITE_KEY='"${{ secrets.SUBSTITUTE_SIGNING_KEY }}"'
   local may=" ci.yml:authenticate:actions=read kernel-build.yml:confirm:actions=read"
   may+=" kernel-build.yml:publish:pages=write kernel-build.yml:publish:id-token=write"
   may+=" kernel-update.yml:publish:pages=write kernel-update.yml:publish:id-token=write"
+  may+=" kernel-newest-guix.yml:publish:pages=write kernel-newest-guix.yml:publish:id-token=write"
   may+=" kernel-update.yml:plan:issues=read kernel-update.yml:report:issues=write"
   may+=" kernel-update.yml:advance:contents=write "
   while IFS= read -r f; do
@@ -801,6 +802,7 @@ SITE_KEY='"${{ secrets.SUBSTITUTE_SIGNING_KEY }}"'
         case "$file:$job:$grant" in
           kernel-build.yml:publish:SUBSTITUTE_SIGNING_KEY) continue ;;
           kernel-update.yml:publish:SUBSTITUTE_SIGNING_KEY) continue ;;
+          kernel-newest-guix.yml:publish:SUBSTITUTE_SIGNING_KEY) continue ;;
           kernel-update.yml:commit:KERNEL_UPDATE_SIGNING_KEY) continue ;;
         esac
         J=$job V="\${{ secrets.$grant }}" \
@@ -1151,7 +1153,8 @@ WAIT_RUN='^\s*scripts/wait-for-artifact\.sh\s+github-pages\s*$'
   wf_need "$UPDATE"
   local rows file job out bad=0
   rows=$(deploy_jobs)
-  [[ "$(sort <<<"$rows")" == $'kernel-build.yml publish\nkernel-update.yml publish' ]]
+  [[ "$(sort <<<"$rows")" == \
+    $'kernel-build.yml publish\nkernel-newest-guix.yml publish\nkernel-update.yml publish' ]]
   while read -r file job; do
     out=$(wf_jq "$WF_DIR/$file" --arg j "$job" --arg wait "$WAIT_RUN" '
       .jobs[$j] as $job | $job.steps as $s

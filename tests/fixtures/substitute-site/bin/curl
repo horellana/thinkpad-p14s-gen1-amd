@@ -1,9 +1,106 @@
 #!/usr/bin/env bash
 # Logs each call, one line, then runs the real curl (SS_REAL_CURL).
 # STUB_CURL_TIMEOUT=1 makes every call end like a timed out one (status 28).
+#
+# URLs under https://site.test/ are not fetched: they are served, as an HTTP
+# server would, from the live site's directory STUB_HTTP_ROOT (200, or 404 for
+# what is not there). STUB_HTTP, words "GLOB=STATUS" matched against the path
+# below the site (the first one wins), makes it answer otherwise: an HTTP status,
+# 000 (cannot connect), 28 (timed out) or 18 (the transfer breaks off).
 [[ -z "${STUB_LOG:-}" ]] || printf 'curl %s\n' "$*" >>"$STUB_LOG"
 if [[ "${STUB_CURL_TIMEOUT:-}" == 1 ]]; then
   echo "curl: (28) Operation timed out" >&2
   exit 28
 fi
-exec "${SS_REAL_CURL:?}" "$@"
+url=''
+for arg in "$@"; do
+  [[ "$arg" != https://site.test/* && "$arg" != --url=https://site.test/* ]] || url=${arg#--url=}
+done
+[[ -n "$url" ]] || exec "${SS_REAL_CURL:?}" "$@"
+
+out='' write='' headers='' fail=0 body_too=0 head=0 max=0
+while (($# > 0)); do
+  arg=$1
+  shift
+  case "$arg" in
+    --*=*) set -- "${arg%%=*}" "${arg#*=}" "$@" ;;
+    --output) out=$1; shift ;;
+    --write-out) write=$1; shift ;;
+    --dump-header) headers=$1; shift ;;
+    --max-filesize) max=$1; shift ;;
+    --fail) fail=1 ;;
+    --fail-with-body) fail=1 body_too=1 ;;
+    --head) head=1 ;;
+    --connect-timeout | --max-time | --proto | --retry | --retry-delay | --retry-max-time | --header | --user-agent | --url) shift ;;
+    --*) ;;
+    -?*)
+      rest=${arg#-}
+      while [[ -n "$rest" ]]; do
+        c=${rest:0:1}
+        rest=${rest:1}
+        case "$c" in
+          f) fail=1 ;;
+          I) head=1 ;;
+          o | w | D | m | H | A)
+            value=$rest
+            rest=''
+            [[ -n "$value" ]] || { value=$1; shift; }
+            case "$c" in o) out=$value ;; w) write=$value ;; D) headers=$value ;; esac
+            ;;
+        esac
+      done
+      ;;
+    *) ;;
+  esac
+done
+
+path=${url#https://site.test/}
+file=${STUB_HTTP_ROOT:?}/$path
+code=200
+[[ -f "$file" && "$path" != *..* ]] || code=404
+for rule in ${STUB_HTTP:-}; do
+  # shellcheck disable=SC2053 # a glob on purpose
+  if [[ "$path" == ${rule%=*} ]]; then
+    code=${rule##*=}
+    break
+  fi
+done
+
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+rc=0
+case $code in
+  000) rc=7 ;;
+  28) rc=28 code=000 ;;
+  18)
+    rc=18 code=200
+    head -c $(($(stat -c %s "$file") / 2)) "$file" >"$body"
+    ;;
+  200)
+    cp "$file" "$body"
+    ((max == 0 || $(stat -c %s "$body") <= max)) || { rc=63 && : >"$body"; }
+    ;;
+  *)
+    echo "<html><body>status $code</body></html>" >"$body"
+    if ((fail)); then
+      rc=22
+      ((body_too)) || : >"$body"
+    fi
+    ;;
+esac
+[[ -z "$headers" || "$code" == 000 ]] || printf 'HTTP/2 %s\r\n\r\n' "$code" >"$headers"
+if ((!head)) && [[ "$code" != 000 ]]; then
+  if [[ -n "$out" && "$out" != - ]]; then
+    [[ "$out" == /dev/null ]] || cp "$body" "$out"
+  else
+    cat "$body"
+  fi
+fi
+if [[ -n "$write" ]]; then
+  write=${write//'%{http_code}'/$code}
+  write=${write//'%{response_code}'/$code}
+  write=${write//'%{exitcode}'/$rc}
+  printf '%b' "$write"
+fi
+((rc == 0)) || echo "curl: ($rc) stub: $url" >&2
+exit "$rc"

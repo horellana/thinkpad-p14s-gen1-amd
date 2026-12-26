@@ -23,6 +23,11 @@ ss_hash() {
   printf '%s\n' "${path%%-*}"
 }
 
+# ss_pinned_guix: the Guix commit of ci/channels.lock.
+ss_pinned_guix() {
+  sed -nE 's/.*\(commit "([0-9a-f]{40})"\).*/\1/p' "$REPO_ROOT/ci/channels.lock"
+}
+
 # ss_field NARINFO NAME: the value of one narinfo field.
 ss_field() { sed -n "s/^$2: //p" "$1"; }
 

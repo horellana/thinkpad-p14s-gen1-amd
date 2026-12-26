@@ -62,7 +62,8 @@ ss_artifact() {
     --arg nar_hash "${facts% *}" --argjson nar_size "${facts#* }" \
     --arg sha "${sum%% *}" \
     --argjson size "$(stat -c %s "$dir/artifact/kernel.nar.zst")" \
-    '{commit: ("a" * 40), guix_commit: ("b" * 40), store_path: $store_path,
+    --arg guix_commit "$(ss_pinned_guix)" \
+    '{commit: ("a" * 40), guix_commit: $guix_commit, store_path: $store_path,
       nar_hash: $nar_hash, nar_size: $nar_size, archive_sha256: $sha,
       archive_size: $size, references: $ARGS.positional}' \
     --args "$@" >"$dir/artifact/kernel.json"

@@ -197,11 +197,11 @@ assert_dropped_a() {
   ss_run
   assert_only_listed a b
 
-  # An entry that is no hash makes the whole index unknown, as before.
+  # An entry that is no hash makes the whole index unusable: nothing is
+  # published over the live site.
   fresh_live
   ss_live a b
   ss_live_index "$A" "$html" "$B"
   ss_run
-  [[ "$stderr" == *warning* ]]
-  assert_only_listed
+  ss_assert_refused "$SS_OUT"
 }

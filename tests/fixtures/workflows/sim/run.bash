@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The jq programs are single-quoted on purpose.
 # shellcheck disable=SC2016
-# Runs the jobs of kernel-update.yml on this machine, roughly as GitHub does:
+# Runs the jobs of kernel-update.yml (or SIM_WORKFLOW) on this machine, roughly as GitHub does:
 # needs, if:, job and step outputs, artifacts and a fresh checkout and runner
 # for every job. The repository is a local bare one, kernel.org, the site and
 # the issues are stand-ins (sim/bin and sim/stubs), and nothing leaves the
@@ -9,6 +9,8 @@
 #
 # Settings, read by sim_run:
 #   SIM_EVENT_REF  the ref of the run (default refs/heads/master)
+#   SIM_EVENT_NAME what started it (default schedule), with SIM_EVENT, a JSON
+#                  object, as github.event (default {})
 #   SIM_VARS       the repository variables, as a JSON object
 #   SIM_FAIL       the job whose main script fails
 #   SIM_CANCEL     the job that is cancelled while it waits
@@ -17,6 +19,7 @@
 #                  candidate: the text of the file, or - for no file
 #   SIM_BOOT       the exit status of the level A boot of the built kernel
 #   SIM_SITE_DELAY how many requests for the new narinfo fail after the deploy
+#   SIM_BIN        a directory of further stand-ins, before those of sim/bin
 #   SIM_AFTER_JOB and SIM_AFTER_HOOK: a function to call after that job
 
 SIM_FIXTURES="$WF_FIXTURES/sim"
@@ -167,9 +170,9 @@ _sim_pairs() {
     else . end) | .o' "$1"
 }
 
-# sim_run: run kernel-update.yml once. The results are in needs.json.
+# sim_run: run the workflow once. The results are in needs.json.
 sim_run() {
-  local file="$WF_DIR/kernel-update.yml" jobs job
+  local file="$WF_DIR/${SIM_WORKFLOW:-kernel-update.yml}" jobs job
   wf_need "$file" || return 1
   wf_json "$file" >"$SIM/workflow.json" || return 1
   : >"$SIM/steps.log"
@@ -216,13 +219,14 @@ _sim_job() {
   jq -n --arg j "$job" --slurpfile wf "$SIM/workflow.json" \
     --slurpfile ran "$SIM/needs.json" --argjson vars "$SIM_VARS" \
     --arg ref "$SIM_EVENT_REF" --arg sha "$SIM_BASE" --arg token "$SIM_TOKEN" \
-    --arg temp "$JOBDIR/temp" --arg ws "$JOBDIR/ws" '
+    --arg temp "$JOBDIR/temp" --arg ws "$JOBDIR/ws" \
+    --arg name "${SIM_EVENT_NAME:-schedule}" --argjson event "${SIM_EVENT:-null}" '
     def direct($n): $wf[0].jobs[$n].needs // []
       | if type == "string" then [.] else . end;
     def ancestors($n): direct($n)[] | ., ancestors(.);
     [ancestors($j)] | unique as $up
     | {github: {sha: $sha, ref: $ref, ref_name: ($ref | sub("^refs/heads/"; "")),
-                ref_type: "branch", event_name: "schedule", token: $token,
+                ref_type: "branch", event_name: $name, event: ($event // {}), token: $token,
                 repository: "owner/repo", repository_owner: "owner",
                 server_url: "https://github.com", run_id: "4242",
                 run_attempt: "1", workspace: $ws, job: $j},
@@ -395,7 +399,7 @@ CONFIG
     cd "$JOBDIR/ws/$dir" || exit 1
     unset GIT_CONFIG_NOSYSTEM GNUPGHOME GH_TOKEN GITHUB_TOKEN
     exec env HOME="$JOBDIR/home" XDG_CACHE_HOME="$JOBDIR/home/.cache" \
-      PATH="$SIM_FIXTURES/bin:$path$PATH" \
+      PATH="$path${SIM_BIN:+$SIM_BIN:}$SIM_FIXTURES/bin:$PATH" \
       API_SOURCE="$SIM_FIXTURES/listing" API_LOG="$SIM/api.log" \
       API_TOKEN="$SIM_TOKEN" GITHUB_API_URL=https://api.github.com \
       GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$SIM/gitconfig" \
@@ -404,7 +408,7 @@ CONFIG
       GITHUB_REPOSITORY_OWNER=owner GITHUB_SERVER_URL=https://github.com \
       GITHUB_REF="$SIM_EVENT_REF" GITHUB_REF_NAME="${SIM_EVENT_REF#refs/heads/}" \
       GITHUB_SHA="$SIM_BASE" GITHUB_RUN_ID=4242 GITHUB_RUN_ATTEMPT=1 \
-      GITHUB_EVENT_NAME=schedule GITHUB_JOB="$job" \
+      GITHUB_EVENT_NAME="${SIM_EVENT_NAME:-schedule}" GITHUB_JOB="$job" \
       GITHUB_OUTPUT="$JOBDIR/output" GITHUB_ENV="$JOBDIR/env" \
       GITHUB_PATH="$JOBDIR/path" GITHUB_STEP_SUMMARY="$JOBDIR/summary" \
       BASH_ENV="$SIM_FIXTURES/bash-env" \

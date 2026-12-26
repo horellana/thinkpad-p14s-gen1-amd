@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # scripts/make-substitute-site.sh ARTIFACT_DIR KEY_FILE OUT_DIR SITE_URL checks
 # the exported kernel, signs it and writes the static substitute site, keeping
-# up to two previous kernels of the live site.
+# up to four previous kernels of the live site. Which Guix it accepts and which
+# kernel it drops first is in substitute-site-guix.bats.
 # Fixtures: tests/fixtures/substitute-site/. guix is a stub and the live site is
 # read over file://. What Guix accepts is in tests/integration.
 
@@ -271,14 +272,75 @@ assert_no_marker() {
   ss_assert_site "$SS_OUT" "$NEW"
 }
 
-@test "CI-T143 a live site that times out gives a warning and only the new kernel" {
+# assert_unread: the live site could not be read: refused, nothing signed.
+assert_unread() {
+  assert_refused_unsigned
+  [[ "$stderr" == *make-substitute-site* ]]
+}
+
+# What says nothing about what the site holds: no connection, a time limit, a
+# broken transfer, a server error, a refusal.
+UNREADABLE=(000 28 18 500 502 503 403 429)
+
+@test "CI-T143 over HTTP a site without an index is a new one: only the new kernel is published" {
   ss_artifact n
-  ss_live a b
-  export STUB_CURL_TIMEOUT=1
+  ss_over_http
   ss_run
   ss_assert_ok
-  [[ -n "$stderr" ]]
   ss_assert_site "$SS_OUT" "$NEW"
+  command grep -q '^curl .*https://site\.test/kernels\.json' "$STUB_LOG"
+}
+
+@test "CI-T143 over HTTP a listed kernel whose narinfo or archive is not found is dropped alone" {
+  local missing
+  ss_artifact n
+  ss_over_http
+  for missing in narinfo archive; do
+    echo "no $missing"
+    ss_reset
+    ss_live a b
+    case $missing in
+      narinfo) STUB_HTTP="$A.narinfo=404" ;;
+      archive) STUB_HTTP="$(ss_archive_of a)=404" ;;
+    esac
+    export STUB_HTTP
+    ss_run
+    ss_assert_ok
+    [[ "$stderr" == *warning*"$A"* ]]
+    ss_assert_site "$SS_OUT" "$NEW" "$B"
+    ss_assert_kept b
+  done
+}
+
+@test "CI-T143 an index that cannot be read fails the script and nothing is signed" {
+  local status
+  ss_artifact n
+  ss_live a b
+  ss_over_http
+  for status in "${UNREADABLE[@]}"; do
+    echo "kernels.json: $status"
+    ss_reset
+    export STUB_HTTP="kernels.json=$status"
+    ss_run
+    assert_unread
+  done
+}
+
+@test "CI-T143 a listed kernel whose narinfo or archive cannot be fetched fails the script and nothing is signed" {
+  local status what
+  ss_artifact n
+  # b is the second one: a is already fetched when the error comes
+  ss_live a b
+  ss_over_http
+  for what in "$B.narinfo" "$(ss_archive_of b)"; do
+    for status in "${UNREADABLE[@]}"; do
+      echo "$what: $status"
+      ss_reset
+      export STUB_HTTP="$what=$status"
+      ss_run
+      assert_unread
+    done
+  done
 }
 
 @test "CI-T144 one previous kernel is kept byte for byte after the new one, which alone is signed" {
@@ -301,14 +363,14 @@ assert_no_marker() {
   [[ "$(ss_signed)" -eq 1 ]]
 }
 
-@test "CI-T145 with three previous kernels the oldest leaves the index, its narinfo and its archive" {
+@test "CI-T145 with five previous kernels of one version the oldest leaves the index, its narinfo and its archive" {
   ss_artifact n
-  ss_live a b c
+  ss_live a b c d f
   ss_run
   ss_assert_ok
-  # ss_assert_site is exact: nothing of the third kernel is left.
-  ss_assert_site "$SS_OUT" "$NEW" "$A" "$B"
-  ss_assert_kept a b
+  # ss_assert_site is exact: nothing of the fifth kernel is left.
+  ss_assert_site "$SS_OUT" "$NEW" "$A" "$B" "$C" "$(ss_hash d)"
+  ss_assert_kept a b c d
 }
 
 # assert_republished HASH...: the site lists HASH..., the first one being the
@@ -335,24 +397,23 @@ assert_republished() {
   ss_assert_kept b c
 }
 
-@test "CI-T147 an index that is not JSON or has an unknown schema keeps no previous kernel" {
+@test "CI-T147 an index that is not JSON, too large or of an unknown schema fails the script and nothing is signed" {
   local index
   ss_artifact n
   ss_live a b
-  for index in '<html><body>404</body></html>' \
+  for index in '<html><body>Sign in to this network</body></html>' '' \
     "{\"schema\":2,\"kernels\":[\"$A\",\"$B\"]}" \
-    "{\"kernels\":[\"$A\",\"$B\"]}"; do
-    echo "$index"
+    "{\"kernels\":[\"$A\",\"$B\"]}" \
+    "{\"schema\":1,\"kernels\":[\"$A\"],\"pad\":\"$(printf '%070000d' 0)\"}"; do
+    echo "${index:0:80}"
     ss_reset
-    echo "$index" >"$SS_LIVE/kernels.json"
+    printf '%s\n' "$index" >"$SS_LIVE/kernels.json"
     ss_run
-    ss_assert_ok
-    [[ -n "$stderr" ]]
-    ss_assert_site "$SS_OUT" "$NEW"
+    assert_refused_unsigned
   done
 }
 
-@test "CI-T147 an index holding path names is not followed: no such request and nothing written outside OUT_DIR" {
+@test "CI-T147 an index holding path names is not followed: refused, no such request and nothing written" {
   ss_artifact n
   ss_live a
   # Files a naive reader would find and copy.
@@ -361,13 +422,10 @@ assert_republished() {
   cp "$SS_LIVE/$A.narinfo" "$SS_LIVE/sub/escape.narinfo"
   ss_live_index "$A" ../escape sub/escape ../../escape
   ss_run
-  ss_assert_ok
-  [[ -n "$stderr" ]]
-  ss_assert_site "$SS_OUT" "$NEW"
+  assert_refused_unsigned
   run command grep -E '^curl .*escape' "$STUB_LOG"
   echo "$output"
   [[ "$status" -eq 1 ]]
-  [[ "$(ls -A "$TEST_ROOT/w")" == out ]]
   [[ "$(find "$TEST_ROOT" -name '*escape*' | wc -l)" -eq 2 ]]
 }
 

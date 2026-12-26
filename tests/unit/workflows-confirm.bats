@@ -138,7 +138,7 @@ check_hash_path() {
         | test("^\\$\\{\\{\\s*needs\\.confirm\\.outputs\\.nar_hash\\s*\\}\\}$")] == [true]'
 }
 
-# only_one_mention DIR: only the two workflows that publish name the variable,
+# only_one_mention DIR: only the workflows that publish name the variable,
 # each on one line, comments aside.
 only_one_mention() {
   local f count total=0
@@ -147,7 +147,7 @@ only_one_mention() {
       command grep -c SUBSTITUTE_CONFIRMED_HASH || true)
     ((count > 0)) || continue
     case ${f##*/} in
-      kernel-build.yml | kernel-update.yml) ;;
+      kernel-build.yml | kernel-update.yml | kernel-newest-guix.yml) ;;
       *) echo "$f: names SUBSTITUTE_CONFIRMED_HASH" >&2; return 1 ;;
     esac
     [[ "$count" -eq 1 ]] || {

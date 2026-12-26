@@ -232,10 +232,10 @@ si_assert_no_key() {
   fi
 }
 
-# si_copy_scripts DIR: a copy of scripts/ in DIR; SS_SCRIPT becomes its
+# si_copy_scripts DIR: a copy of scripts/ and ci/channels.lock in DIR; SS_SCRIPT becomes its
 # make-substitute-site.sh. SI_HELPER names the helper to replace.
 si_copy_scripts() {
-  copy_repo_tree "$1" scripts || return 1
+  copy_repo_tree "$1" scripts ci/channels.lock || return 1
   SS_SCRIPT="$1/scripts/make-substitute-site.sh"
   SI_HELPER="$1/scripts/lib/site-index.sh"
   mkdir -p "${SI_HELPER%/*}"

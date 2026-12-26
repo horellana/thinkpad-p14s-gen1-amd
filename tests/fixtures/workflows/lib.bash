@@ -10,8 +10,9 @@
 # Every wf_rule_* function takes FILE [NAME]: it prints one line per violation,
 # prefixed with NAME (default: the basename of FILE), and returns 1 when there
 # is any. NAME also decides the exceptions. A job called publish in a file
-# called kernel-build.yml or kernel-update.yml may have pages: write and
-# id-token: write, use the environment substitutes and hold the substitute key.
+# called kernel-build.yml, kernel-update.yml or kernel-newest-guix.yml may have
+# pages: write and id-token: write, use the environment substitutes and hold the
+# substitute key.
 # In kernel-update.yml, moreover, the job plan may have issues: read, report
 # issues: write and advance contents: write, and the job commit uses the
 # environment channel-updates and holds the bot's key (see wf_rule_secrets).
@@ -20,7 +21,7 @@ WF_FIXTURES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WF_DIR="${WF_DIR:-$REPO_ROOT/.github/workflows}"
 
 WF_RULES=(permissions_top permissions_jobs actions_pinned timeouts
-  no_pull_request_target secrets environment no_publish actionlint)
+  no_pull_request_target workflow_run secrets environment no_publish actionlint)
 
 # wf_json FILE: the workflow as JSON.
 wf_json() { yq -o=json '.' "$1"; }
@@ -55,7 +56,8 @@ wf_rule_permissions_top() {
 }
 
 # Jobs grant nothing beyond contents: read, except: pages: write and id-token:
-# write on the publish job of kernel-build.yml and kernel-update.yml; actions:
+# write on the publish job of kernel-build.yml, kernel-update.yml and
+# kernel-newest-guix.yml; actions:
 # read on the jobs that look up earlier runs (authenticate in ci.yml, confirm in
 # kernel-build.yml); and in kernel-update.yml issues: read on plan, issues:
 # write on report and contents: write on advance.
@@ -70,6 +72,8 @@ wf_rule_permissions_jobs() {
         ["kernel-build.yml", "publish", "id-token", "write"],
         ["kernel-update.yml", "publish", "pages", "write"],
         ["kernel-update.yml", "publish", "id-token", "write"],
+        ["kernel-newest-guix.yml", "publish", "pages", "write"],
+        ["kernel-newest-guix.yml", "publish", "id-token", "write"],
         ["kernel-update.yml", "plan", "issues", "read"],
         ["kernel-update.yml", "report", "issues", "write"],
         ["kernel-update.yml", "advance", "contents", "write"]);
@@ -126,6 +130,21 @@ wf_rule_no_pull_request_target() {
   _wf_report "${2:-$(basename "$1")}" "$out"
 }
 
+# workflow_run starts a workflow with the rights of master when another one
+# ends. Only kernel-newest-guix.yml may use it, and only for a completed run of
+# kernel-update on master.
+wf_rule_workflow_run() {
+  local name=${2:-$(basename "$1")} out
+  wf_triggers "$1" | command grep -qx workflow_run || return 0
+  out=$(wf_jq "$1" --arg file "$name" '
+    (if .on | type == "object" then .on.workflow_run else null end) as $t
+    | if $file != "kernel-newest-guix.yml" then "triggers on workflow_run"
+      elif $t != {workflows: ["kernel-update"], types: ["completed"], branches: ["master"]}
+      then "workflow_run is not exactly completed runs of kernel-update on master"
+      else empty end') || return 1
+  _wf_report "$name" "$out"
+}
+
 # wf_secret_refs FILE: every use of the secrets context other than
 # secrets.GITHUB_TOKEN, as a JSON array of {path, expr, value}. It looks at the
 # ${{ }} expressions of every string (and at a whole "if:" without them), so it
@@ -159,6 +178,8 @@ WF_KEY_JOBS='[
   {"file": "kernel-build.yml", "job": "publish",
    "secret": "SUBSTITUTE_SIGNING_KEY", "environment": "substitutes"},
   {"file": "kernel-update.yml", "job": "publish",
+   "secret": "SUBSTITUTE_SIGNING_KEY", "environment": "substitutes"},
+  {"file": "kernel-newest-guix.yml", "job": "publish",
    "secret": "SUBSTITUTE_SIGNING_KEY", "environment": "substitutes"},
   {"file": "kernel-update.yml", "job": "commit",
    "secret": "KERNEL_UPDATE_SIGNING_KEY", "environment": "channel-updates"}]'

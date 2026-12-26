@@ -7,12 +7,17 @@
 #   NG_GIT_EXIT     exit status (default 0)
 #   NG_GIT_HANG=1   after printing, do not return
 # Every other subcommand fails.
+#
+# With NG_REAL_GIT, every subcommand is run by that git, after recording it, and:
+#   NG_FAIL="SUB:N ..."  the first N calls of subcommand SUB fail (status 128)
+#   NG_HANG_SUB=SUB      that subcommand does not return
 set -euo pipefail
 
 n=$(find "${NG_GIT_CALLS:?}" -name '*.argv' | wc -l)
 call=$NG_GIT_CALLS/$n
 printf '%s\0' "$@" >"$call.argv"
 printf '%s' "${NG_LIMIT:-}" >"$call.limit"
+original=("$@")
 
 while (($# > 0)); do
   case $1 in
@@ -21,6 +26,23 @@ while (($# > 0)); do
     *) break ;;
   esac
 done
+
+printf '%s' "${1:-}" >"$call.sub"
+
+if [[ -n "${NG_REAL_GIT:-}" ]]; then
+  if [[ "${NG_HANG_SUB:-}" == "${1:-}" ]]; then
+    exec "${REAL_SLEEP:?}" 60 3>&-
+  fi
+  for rule in ${NG_FAIL:-}; do
+    [[ "${rule%:*}" == "${1:-}" ]] || continue
+    count=$(command grep -lx "${1:-}" "$NG_GIT_CALLS"/*.sub | wc -l)
+    if ((count <= ${rule#*:})); then
+      echo "fatal: unable to access the remote: The requested URL returned error: 504" >&2
+      exit 128
+    fi
+  done
+  exec "$NG_REAL_GIT" "${original[@]}"
+fi
 
 if [[ "${1:-}" != ls-remote ]]; then
   echo "git fixture: unexpected subcommand '${1:-}'" >&2
@@ -35,6 +57,6 @@ if [[ -n "${NG_ANSWER:-}" ]]; then
 fi
 if [[ "${NG_GIT_HANG:-}" == 1 ]]; then
   # bats waits for fd 3 to close; a survivor must not hold it.
-  exec sleep 60 3>&-
+  exec "${REAL_SLEEP:?}" 60 3>&-
 fi
 exit "${NG_GIT_EXIT:-0}"

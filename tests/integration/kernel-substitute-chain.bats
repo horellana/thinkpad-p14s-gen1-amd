@@ -75,6 +75,10 @@ export_item() {
   run --separate-stderr timeout -k 10 300 bash "$EXPORT" "$ARTIFACT" "$ITEM" </dev/null
   ss_assert_ok
   cat "$ARTIFACT/kernel.json"
+  # The description names the system's Guix, which need not be the pinned one:
+  # it is the one the site is told to accept besides it.
+  SUBSTITUTE_GUIX_COMMIT=$(jq -r .guix_commit "$ARTIFACT/kernel.json")
+  export SUBSTITUTE_GUIX_COMMIT
 }
 
 @test "CI-T181 an exported kernel, published to the site, is restored identical by Guix" {

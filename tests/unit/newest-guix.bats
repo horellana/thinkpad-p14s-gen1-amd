@@ -21,7 +21,12 @@ setup() {
   FX="$REPO_ROOT/tests/fixtures/newest-guix"
   URL=https://git.fixture.invalid/guix.git
   REAL_TIMEOUT=$(command -v timeout)
-  export REAL_TIMEOUT
+  REAL_SLEEP=$(command -v sleep)
+  REAL_GIT=$(command -v git)
+  export REAL_TIMEOUT REAL_SLEEP
+  export NG_SLEEPS="$TEST_ROOT/sleeps"
+  : >"$NG_SLEEPS"
+  unset XDG_CACHE_HOME NG_REAL_GIT NG_FAIL NG_HANG_SUB
   export NG_GIT_CALLS="$TEST_ROOT/git-calls"
   export NG_GUIX_CALLS="$TEST_ROOT/guix-calls"
   export NG_ANSWER="$TEST_ROOT/answer"
@@ -461,4 +466,307 @@ assert_time_machine() {
   mkdir "$OUT"
   ng "$OUT" "$NEW"
   assert_result "$NEW"
+}
+
+# ------------------------------------------------- the CI image's partial clone
+# Guix keeps its channel checkouts in ~/.cache/guix/checkouts-v2. The one in the
+# CI image is a partial clone, which Guix cannot complete itself, so the script
+# fetches the commit with git before Guix needs it. These tests use real
+# repositories on file://; only git's failures are stubbed.
+
+g() {
+  "$REAL_GIT" -c user.name=fixture -c user.email=fixture@example.invalid \
+    -c commit.gpgsign=false -c core.hooksPath=/dev/null -c init.defaultBranch=master "$@"
+}
+
+# commit_server TEXT [FILE...]: write TEXT into the files (default: a) of the
+# server's work tree and publish the commit on the branch checked out there.
+commit_server() {
+  local text=$1 f
+  shift
+  (($# > 0)) || set -- a
+  for f in "$@"; do
+    mkdir -p "$(dirname "$SEED/$f")"
+    echo "$text $f" >"$SEED/$f"
+  done
+  g -C "$SEED" add -A
+  g -C "$SEED" commit -q -m "$text"
+  g -C "$SEED" push -q "$SERVER" HEAD
+}
+
+tip() { g -C "$SEED" rev-parse HEAD; }
+
+# server_setup: a server with one commit (FIRST), a lock naming its URL, and
+# every git call of the script run by the real git.
+server_setup() {
+  SERVER="$TEST_ROOT/server.git"
+  SEED="$TEST_ROOT/seed"
+  SERVER_URL="file://$SERVER"
+  g init -q --bare "$SERVER"
+  g -C "$SERVER" config uploadpack.allowFilter true
+  g -C "$SERVER" config uploadpack.allowAnySHA1InWant true
+  g init -q "$SEED"
+  commit_server first a b
+  FIRST=$(tip)
+  sed "s|$URL|$SERVER_URL|; s|$OLD|$FIRST|" "$FX/channels.lock" >"$TEST_ROOT/channels.lock"
+  export NEWEST_GUIX_LOCK="$TEST_ROOT/channels.lock"
+}
+
+# new_commits: two more commits on master. The middle one's version of "a"
+# (MIDDLE_BLOB) is replaced again by TARGET: only a fetch without filter brings it.
+new_commits() {
+  commit_server middle a
+  MIDDLE_BLOB=$(g -C "$SEED" rev-parse HEAD:a)
+  commit_server target a new/file
+  TARGET=$(tip)
+}
+
+# clone_at DIR [URL [partial|complete]]: a checkout as Guix keeps them.
+clone_at() {
+  local url=${2:-$SERVER_URL} filter=(--filter=blob:none)
+  [[ "${3:-partial}" == partial ]] || filter=()
+  mkdir -p "${1%/*}"
+  g clone -q "${filter[@]}" "$url" "$1"
+  if [[ "${3:-partial}" == partial ]]; then
+    [[ "$(g -C "$1" config remote.origin.promisor)" == true ]]
+  fi
+}
+
+checkouts() { echo "$HOME/.cache/guix/checkouts-v2"; }
+
+# git_calls SUB: how often the script ran that subcommand.
+git_calls() {
+  local f n=0
+  for f in "$NG_GIT_CALLS"/*.sub; do
+    [[ -e "$f" && "$(<"$f")" == "$1" ]] && n=$((n + 1))
+  done
+  echo "$n"
+}
+
+# run_ng ARGS...: run the script with the real git behind the recording one.
+run_ng() {
+  NG_REAL_GIT=$REAL_GIT ng "$@"
+}
+
+has_object() { GIT_NO_LAZY_FETCH=1 g -C "$1" cat-file -e "$2" 2>/dev/null; }
+
+# assert_completed DIR: the checkout is at TARGET with all of its files, and has
+# what only an unfiltered fetch of that commit brings.
+assert_completed() {
+  [[ "$(g -C "$1" rev-parse HEAD)" == "$TARGET" ]] ||
+    { echo "$1 is at $(g -C "$1" rev-parse HEAD), not $TARGET" >&2; return 1; }
+  [[ -z "$(g -C "$1" status --porcelain)" ]]
+  [[ "$(<"$1/a")" == "target a" && "$(<"$1/new/file")" == "target new/file" ]]
+  [[ -z "$(GIT_NO_LAZY_FETCH=1 g -C "$1" rev-list --objects --no-walk --missing=print "$TARGET" |
+    command grep '^?' || true)" ]]
+  has_object "$1" "$MIDDLE_BLOB" || { echo "the fetch was filtered" >&2; return 1; }
+}
+
+@test "CI-T417b the partial clone of the channel gets the resolved or given commit, unfiltered, and is moved to it" {
+  local mode dir args
+  server_setup
+  dir="$(checkouts)/abc"
+  for mode in resolved given; do
+    echo "commit $mode"
+    rm -rf "${SERVER:?}" "${SEED:?}" "${dir:?}" "${OUT:?}"
+    rm -f "${NG_GIT_CALLS:?}"/*
+    server_setup
+    clone_at "$dir"
+    new_commits
+    args=("$OUT")
+    [[ "$mode" == resolved ]] || args+=("$TARGET")
+    run_ng "${args[@]}"
+    assert_result "$TARGET"
+    assert_completed "$dir"
+    [[ "$(git_calls fetch)" -eq 1 ]]
+    [[ "$(git_calls ls-remote)" -eq "$([[ "$mode" == resolved ]] && echo 1 || echo 0)" ]]
+  done
+}
+
+@test "CI-T417b only the named commit is fetched, not what the server has besides it" {
+  local dir later side
+  server_setup
+  dir="$(checkouts)/abc"
+  clone_at "$dir"
+  new_commits
+  commit_server later c
+  later=$(tip)
+  g -C "$SEED" checkout -q -b side "$FIRST"
+  commit_server side d
+  side=$(tip)
+  run_ng "$OUT" "$TARGET"
+  assert_result "$TARGET"
+  assert_completed "$dir"
+  run ! has_object "$dir" "$later"
+  run ! has_object "$dir" "$side"
+}
+
+@test "CI-T417b both time limits of fetch and reset are at most five minutes" {
+  local f sub n seconds
+  server_setup
+  clone_at "$(checkouts)/abc"
+  new_commits
+  run_ng "$OUT"
+  assert_result "$TARGET"
+  for f in "$NG_GIT_CALLS"/*.sub; do
+    sub=$(<"$f")
+    [[ "$sub" == fetch || "$sub" == reset ]] || continue
+    n=$(<"${f%.sub}.limit")
+    echo "$sub: limit '$n'"
+    [[ "$n" =~ ^([0-9]+)([sm]?)$ ]]
+    seconds=$((10#${BASH_REMATCH[1]}))
+    [[ "${BASH_REMATCH[2]}" != m ]] || seconds=$((seconds * 60))
+    ((seconds > 0 && seconds <= 300))
+  done
+  [[ "$(git_calls fetch)" -eq 1 && "$(git_calls reset)" -eq 1 ]]
+}
+
+@test "CI-T417b the checkout is looked for under XDG_CACHE_HOME when that is set" {
+  local mine other before
+  server_setup
+  export XDG_CACHE_HOME="$TEST_ROOT/xdg"
+  mine="$XDG_CACHE_HOME/guix/checkouts-v2/abc"
+  other="$(checkouts)/abc"
+  clone_at "$mine"
+  clone_at "$other"
+  new_commits
+  before=$(tree_checksum "$other")
+  run_ng "$OUT"
+  assert_result "$TARGET"
+  assert_completed "$mine"
+  [[ "$(tree_checksum "$other")" == "$before" ]]
+}
+
+@test "CI-T417b among several checkouts only the partial clone of the lock's URL is changed" {
+  local d others=() before=() i
+  server_setup
+  d=$(checkouts)
+  g clone -q --bare "$SERVER" "$TEST_ROOT/server.git-mirror"
+  g -C "$TEST_ROOT/server.git-mirror" config uploadpack.allowFilter true
+  clone_at "$d/aaa-complete" "$SERVER_URL" complete
+  clone_at "$d/bbb-other-url" "$SERVER_URL-mirror"
+  clone_at "$d/mmm-the-one"
+  mkdir -p "$d/ccc-not-a-repository"
+  others=("$d/aaa-complete" "$d/bbb-other-url" "$d/ccc-not-a-repository")
+  new_commits
+  for i in "${others[@]}"; do before+=("$(tree_checksum "$i")"); done
+  run_ng "$OUT"
+  assert_result "$TARGET"
+  assert_completed "$d/mmm-the-one"
+  for i in "${!others[@]}"; do
+    [[ "$(tree_checksum "${others[i]}")" == "${before[i]}" ]] ||
+      { echo "changed: ${others[i]}" >&2; return 1; }
+  done
+}
+
+@test "CI-T417b without a partial clone of that URL nothing is fetched or changed" {
+  local state d before
+  server_setup
+  d=$(checkouts)
+  g clone -q --bare "$SERVER" "$TEST_ROOT/server.git-mirror"
+  g -C "$TEST_ROOT/server.git-mirror" config uploadpack.allowFilter true
+  for state in no-cache empty complete other-url; do
+    echo "$state"
+    rm -rf "${HOME:?}/.cache" "${OUT:?}"
+    rm -f "${NG_GIT_CALLS:?}"/*
+    case $state in
+      empty) mkdir -p "$d" ;;
+      complete) clone_at "$d/abc" "$SERVER_URL" complete ;;
+      other-url) clone_at "$d/abc" "$SERVER_URL-mirror" ;;
+    esac
+    before=''
+    [[ ! -d "$HOME/.cache" ]] || before=$(tree_checksum "$HOME/.cache")
+    run_ng "$OUT"
+    assert_result "$(tip)"
+    [[ "$(git_calls fetch)$(git_calls reset)$(git_calls clone)$(git_calls pull)" == 0000 ]]
+    if [[ -n "$before" ]]; then
+      [[ "$(tree_checksum "$HOME/.cache")" == "$before" ]]
+    else
+      [[ ! -e "$HOME/.cache/guix" ]]
+    fi
+  done
+}
+
+# pauses N: N pauses were made, none of them zero.
+pauses() {
+  [[ "$(wc -l <"$NG_SLEEPS")" -eq "$1" ]] ||
+    { echo "pauses: $(cat "$NG_SLEEPS")" >&2; return 1; }
+  ! command grep -qE '^0*(\.0*)?[smhd]?$' "$NG_SLEEPS"
+}
+
+# retries_setup: a partial clone behind the server, and no record yet.
+retries_setup() {
+  server_setup
+  clone_at "$(checkouts)/abc"
+  new_commits
+}
+
+@test "CI-T417b ls-remote, fetch and reset each succeed at the third attempt, with a pause between attempts" {
+  local sub
+  retries_setup
+  for sub in ls-remote fetch reset; do
+    echo "$sub fails twice"
+    g -C "$(checkouts)/abc" reset -q --hard "$FIRST"
+    rm -rf "${OUT:?}"
+    rm -f "${NG_GIT_CALLS:?}"/*
+    : >"$NG_SLEEPS"
+    export NG_FAIL="$sub:2"
+    run_ng "$OUT"
+    assert_result "$TARGET"
+    [[ "$(git_calls "$sub")" -eq 3 ]]
+    pauses 2
+    [[ "$(g -C "$(checkouts)/abc" rev-parse HEAD)" == "$TARGET" ]]
+  done
+}
+
+@test "CI-T417b after a third failure of ls-remote, fetch or reset it exits 1 and leaves no OUT_DIR" {
+  local sub
+  retries_setup
+  for sub in ls-remote fetch reset; do
+    echo "$sub always fails"
+    g -C "$(checkouts)/abc" reset -q --hard "$FIRST"
+    rm -f "${NG_GIT_CALLS:?}"/*
+    : >"$NG_SLEEPS"
+    export NG_FAIL="$sub:99"
+    run_ng "$OUT"
+    assert_failed 1
+    [[ "$(git_calls "$sub")" -eq 3 ]]
+    pauses 2
+  done
+}
+
+@test "CI-T417b a given commit whose fetch always fails exits 1 and leaves no OUT_DIR" {
+  retries_setup
+  export NG_FAIL="fetch:99"
+  run_ng "$OUT" "$TARGET"
+  assert_failed 1
+  [[ "$(git_calls fetch)" -eq 3 ]]
+}
+
+@test "CI-T417b a fetch or reset that does not end is stopped by its limit, three times, and then it fails" {
+  local sub
+  retries_setup
+  for sub in fetch reset; do
+    echo "$sub hangs"
+    g -C "$(checkouts)/abc" reset -q --hard "$FIRST"
+    rm -f "${NG_GIT_CALLS:?}"/*
+    export NG_HANG_SUB=$sub
+    run_ng "$OUT"
+    assert_failed 1
+    [[ "$(git_calls "$sub")" -eq 3 ]]
+  done
+}
+
+@test "CI-T417b a usage error makes no attempt and touches no checkout" {
+  local dir before
+  retries_setup
+  dir="$(checkouts)/abc"
+  before=$(tree_checksum "$dir")
+  run_ng "$OUT" "${TARGET:0:39}"
+  assert_failed 2
+  run_ng "$OUT" "$TARGET" extra
+  assert_failed 2
+  [[ "$(calls "$NG_GIT_CALLS")" -eq 0 ]]
+  [[ ! -s "$NG_SLEEPS" ]]
+  [[ "$(tree_checksum "$dir")" == "$before" ]]
 }

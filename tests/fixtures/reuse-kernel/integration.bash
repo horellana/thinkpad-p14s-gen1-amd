@@ -46,6 +46,10 @@ rk_export() {
   run --separate-stderr timeout -k 10 300 \
     bash "$REPO_ROOT/scripts/export-kernel.sh" "$2" "$1" </dev/null
   ss_assert_ok
+  # The description names the system's Guix, which need not be the pinned one:
+  # it is the one the site script is told to accept besides it.
+  SUBSTITUTE_GUIX_COMMIT=$(jq -r .guix_commit "$2/kernel.json")
+  export SUBSTITUTE_GUIX_COMMIT
 }
 
 # rk_stored DIR ITEM: offer DIR to reuse-kernel.sh, as if the checkout's kernel

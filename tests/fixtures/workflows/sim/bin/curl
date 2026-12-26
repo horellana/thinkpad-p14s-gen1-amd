@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # curl for kernel.org's release list and the substitute site. The site serves
 # what was last deployed; the narinfo of the new kernel fails SIM_SITE_DELAY
-# times first, as while a deployment spreads.
+# times first, as while a deployment spreads. With SIM_SITE_STATUS it answers
+# nothing but that.
 set -euo pipefail
 for arg in "$@"; do
   [[ "$arg" != https://api.github.com/* ]] || exec "$SIM_FIXTURES/../api/curl" "$@"
@@ -56,6 +57,8 @@ get() { # sets code
       code=200
       ;;
     "$SIM_SITE"/*)
+      # the whole site answers this status, or 000: it cannot be reached
+      [[ -z "${SIM_SITE_STATUS:-}" ]] || { code=$SIM_SITE_STATUS; return 0; }
       name=${url#"$SIM_SITE/"}
       [[ "$name" != *..* && -f "$SIM/live/$name" ]] || return 0
       if [[ "$name" == *.narinfo ]]; then

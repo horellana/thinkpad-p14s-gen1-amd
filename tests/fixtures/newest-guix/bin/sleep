@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fixture sleep for tests/unit/newest-guix.bats: records the pause between two
+# attempts in $NG_SLEEPS and returns at once.
+printf '%s\n' "$*" >>"${NG_SLEEPS:?}"
