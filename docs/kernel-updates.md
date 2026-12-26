@@ -4,8 +4,8 @@
 channel without manual steps. Spec and design:
 `openspec/changes/publish-kernel-updates-automatically/`.
 
-Status on 2026-12-25: not in use. The workflow has not run on GitHub and the bot
-has no key. See "Setup by the maintainer" and "What was run".
+Status on 2026-12-25: set up but paused. The bot has a key and the workflow has
+not run on GitHub yet. See "Setup by the maintainer" and "What was run".
 
 ## What you do
 
@@ -149,8 +149,8 @@ difference in `confirm` needs attention: see "The second build" in `docs/ci.md`.
 
 ## Setup by the maintainer
 
-Planned, not yet run. Do it in this order, from a clean checkout of the
-repository.
+Steps 2 to 5 were done on 2026-12-25; step 3 ran from a script equal to the
+commands below. Do it in this order, from a clean checkout of the repository.
 
 1. Turn on two-factor authentication for the GitHub account.
 2. In the repository settings, under Environments, create `channel-updates` and
@@ -258,10 +258,15 @@ For running the scripts by hand and for tests. All are optional.
 ## What was run
 
 - The level A boot under emulation (`VM_A_ACCEL=tcg
-  scripts/vm/run-level-a.sh`), on the laptop with the 7.3.11 kernel: the ten
-  checks passed, in 126 s.
+  scripts/vm/run-level-a.sh`) with the 7.3.11 kernel: the ten checks passed on
+  the laptop in 126 s and on a hosted runner in 144 s
+  (`docs/results/emulated-boot.md`).
+- `scripts/prepare-kernel-update.sh` with the real 7.4, on the laptop: 89 s; it
+  lost only the three accepted options. That kernel was not compiled.
 - The key commands of setup step 3, with a scratch directory and without the
   `gh` command. The key was deleted.
 
-Not run: anything on GitHub, including the workflow, the emulated boot on a
-runner, the other setup steps, revocation and recovery.
+- Setup steps 2 to 5, for real. The environment allows only `master`.
+
+Not run: the workflow on GitHub, a request for the secret from another branch,
+revocation and recovery.

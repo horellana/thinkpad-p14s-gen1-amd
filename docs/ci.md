@@ -80,7 +80,8 @@ introduction from `master` would not help, because the PR can also edit
 on the laptop: they need AMD CPU flags (`sse4a`, `clzero`) that the measured
 Intel runner does not have. Run `scripts/verify.sh` locally for those. Only
 `kernel-update.yml` boots a kernel in CI: level A, emulated
-(`VM_A_ACCEL=tcg`), in its `build` job. This has not run on a runner yet.
+(`VM_A_ACCEL=tcg`), in its `build` job. It takes about two and
+a half minutes on a runner (`docs/results/emulated-boot.md`).
 
 Accepted risk: green CI is enough to merge. A change to `channel/**`, the
 defconfig, `keep-modules.list`, `trim.config` or the LLVM pin can reach
