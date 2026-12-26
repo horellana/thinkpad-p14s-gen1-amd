@@ -2,10 +2,10 @@
 
 ## 1. Everything as modules
 
-- [ ] 1.1 Record the baseline in `docs/results/`: options, image and module sizes, loaded modules, build time, boot time and kernel memory, with the method of each
-- [ ] 1.2 Add `scripts/modules-by-default.sh` and `builtin-options.list` (D2, D2a) and use them in `regenerate-defconfig.sh` (with `--keep-unused`) and in the new-series path of `update-linux.sh`; unit tests with a stubbed `make` cover the order, the list, a missing reason and a name that does not exist
-- [ ] 1.3 Add the test that no listed exception is missing and no unlisted option is built in though it can be a module; verify it fails with today's defconfig
-- [ ] 1.4 Regenerate without removing drivers, update `required-options.txt` and the initrd modules; verify the build and VM levels A and B
+- [x] 1.1 Record the baseline in `docs/results/`: options, image and module sizes, loaded modules, build time, boot time and kernel memory, with the method of each
+- [x] 1.2 Add `scripts/modules-by-default.sh` and `builtin-options.list` (D2, D2a) and use them in `regenerate-defconfig.sh` (with `--keep-unused`) and in the new-series path of `update-linux.sh`; unit tests with a stubbed `make` cover the order, the list, a missing reason and a name that does not exist
+- [x] 1.3 Add the test that no listed exception is missing and no unlisted option is built in though it can be a module; verify it fails with today's defconfig
+- [x] 1.4 Regenerate without removing drivers, update `required-options.txt` and the initrd modules; verify the build and VM levels A and B
 - [ ] 1.5 With the maintainer, start it on the laptop; verify the smoke check, the manual checks, and that a USB disk, a container and a virtual machine load their modules by themselves
 
 ## 2. Remove what is not used
