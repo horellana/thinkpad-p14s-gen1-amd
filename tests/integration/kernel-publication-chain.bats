@@ -48,13 +48,18 @@ exported_item() {
   rk_export "$ITEM" "$ARTIFACT"
 }
 
-# publish DESCRIPTION_DIR OUT_DIR: the real site script with key "one", the live
-# site being SS_SITE_URL. SS_CONFIRMED is the confirmed hash. The items are
-# exported with the system's Guix, which need not be the pinned one.
-publish() {
+# site_script DESCRIPTION_DIR KEY OUT_DIR SITE_URL: the real site script. The
+# items are exported with the system's Guix, which need not be the pinned one.
+site_script() {
   local -x SUBSTITUTE_GUIX_COMMIT
   SUBSTITUTE_GUIX_COMMIT=$(jq -r .guix_commit "$1/kernel.json")
-  ss_run_script "$1" "$TEST_ROOT/keys/one/key.sec" "$2" "$SS_SITE_URL"
+  ss_run_script "$@"
+}
+
+# publish DESCRIPTION_DIR OUT_DIR: the real site script with key "one", the live
+# site being SS_SITE_URL. SS_CONFIRMED is the confirmed hash.
+publish() {
+  site_script "$1" "$TEST_ROOT/keys/one/key.sec" "$2" "$SS_SITE_URL"
 }
 
 # published_item: export an item, publish it into FIRST and serve a copy of that
@@ -101,10 +106,10 @@ confirmed_output() {
   exported_item chain
 
   # The site script that reuse runs does need the hash and does write the page.
-  SS_CONFIRMED=none ss_run_script "$ARTIFACT" "$TEST_ROOT/keys/one/key.sec" \
+  SS_CONFIRMED=none site_script "$ARTIFACT" "$TEST_ROOT/keys/one/key.sec" \
     "$SS_OUT" "file://$TEST_ROOT/empty-site"
   ss_assert_refused "$SS_OUT"
-  ss_run_script "$ARTIFACT" "$TEST_ROOT/keys/one/key.sec" \
+  site_script "$ARTIFACT" "$TEST_ROOT/keys/one/key.sec" \
     "$TEST_ROOT/control" "file://$TEST_ROOT/empty-site"
   ss_assert_ok
   [[ -s "$TEST_ROOT/control/index.html" ]]
