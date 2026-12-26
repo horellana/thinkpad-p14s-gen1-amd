@@ -5,14 +5,25 @@
 # configuration changes, never to silence a failing build.
 
 # Boot: LUKS root on ext4 on NVMe, EFI
-CONFIG_BLK_DEV_NVME=y
-CONFIG_BLK_DEV_DM=y
+CONFIG_BLK_DEV_NVME=m
+CONFIG_BLK_DEV_DM=m
 CONFIG_DM_CRYPT=m
 CONFIG_CRYPTO_AES=y
 CONFIG_CRYPTO_XTS=y
 CONFIG_EXT4_FS=y
-CONFIG_VFAT_FS=y
+CONFIG_VFAT_FS=m
 CONFIG_EFI_STUB=y
+
+# Built in: nothing loads these in time, or at all
+CONFIG_BINFMT_SCRIPT=y
+CONFIG_FW_LOADER=y
+CONFIG_TCP_CONG_CUBIC=y
+
+# Passphrase prompt: EFI console and the laptop's keyboard
+CONFIG_FB_EFI=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_SERIO_I8042=y
+CONFIG_KEYBOARD_ATKBD=y
 
 # Hibernation (swap resume)
 CONFIG_HIBERNATION=y
@@ -32,8 +43,8 @@ CONFIG_BT_HCIBTUSB=m
 CONFIG_THINKPAD_ACPI=m
 CONFIG_USB_VIDEO_CLASS=m
 
-# CPU frequency: acpi-cpufreq, built in
-CONFIG_X86_ACPI_CPUFREQ=y
+# CPU frequency: acpi-cpufreq, loaded by its hardware
+CONFIG_X86_ACPI_CPUFREQ=m
 
 # Virtualization (KVM on AMD)
 CONFIG_KVM=m

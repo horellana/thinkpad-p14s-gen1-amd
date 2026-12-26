@@ -329,6 +329,8 @@ boot3_s2idle() {
     printf 'VMTEST FAIL s2idle-resume: selecting s2idle failed: %s\n' "$(oneline <"$TMP/err")"
     return 0
   fi
+  # no udev here: load the clock that wakes the guest and the wake button
+  try_mod rtc_cmos button
   if ! step "rtcwake" rtcwake -u -m no -s 3; then
     printf 'VMTEST FAIL s2idle-resume: %s\n' "$(printf '%s' "$DETAIL" | oneline)"
     return 0

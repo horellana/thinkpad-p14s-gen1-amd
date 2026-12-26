@@ -62,7 +62,7 @@
       ;; laptop's boot path (LUKS on NVMe, USB keyboard for the passphrase)
       ;; plus the Guix test VM's drivers.  linux-libre's own list names
       ;; hardware this kernel does not build.  Guix skips modules listed in
-      ;; modules.builtin, so naming a built-in one (nvme, xhci_pci) is safe.
+      ;; modules.builtin, so naming a built-in one is safe.
       ;; Every name here is also in keep-modules.list so regeneration keeps it.
       (properties
        (cons `(base-initrd-modules

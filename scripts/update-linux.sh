@@ -5,8 +5,8 @@
 # signature against a pinned keyring and that the tarball holds that version,
 # then rewrites %linux-version and %linux-hash in linux.scm
 # and keeps the verified signature as keys/signatures/linux-<version>.tar.sign.  On a series jump (major.minor
-# changes) it also regenerates the defconfig with olddefconfig/savedefconfig
-# and prints the new symbols.  Ends with `guix build` unless --no-build; the
+# changes) it also regenerates the defconfig with olddefconfig,
+# modules-by-default.sh and savedefconfig, and prints the new symbols.  Ends with `guix build` unless --no-build; the
 # commit and any reconfigure are left to the user.
 set -euo pipefail
 
@@ -164,9 +164,25 @@ if [[ "$(mm "$latest")" != "$(mm "$current")" ]]; then
   cp "$old_tree/.config" "$tree/.config"
   kmake "$tree" listnewconfig >"$tmp/newsyms" || die "make listnewconfig failed"
   kmake "$tree" olddefconfig >&2 || die "make olddefconfig failed"
+  # a driver that the new series builds in by default becomes a module
+  guix shell -m "$repo/manifest-kernel.scm" -- bash "$repo/scripts/modules-by-default.sh" "$tree" >&2 ||
+    die "modules-by-default.sh failed (linux-$latest)"
   kmake "$tree" savedefconfig >&2 || die "make savedefconfig failed"
   [[ -s "$tree/defconfig" ]] || die "savedefconfig produced no defconfig"
   new_defconfig="$tree/defconfig"
+  # report the new symbols with the values they ended with
+  awk '
+    FILENAME == ARGV[1] {
+      if (match($0, /^CONFIG_[A-Za-z0-9_]+=/)) final[substr($0, 1, RLENGTH - 1)] = $0
+      next
+    }
+    match($0, /^CONFIG_[A-Za-z0-9_]+=/) {
+      s = substr($0, 1, RLENGTH - 1)
+      print (s in final) ? final[s] : s "=n"
+      next
+    }
+    { print }
+  ' "$tree/.config" "$tmp/newsyms" >"$tmp/newsyms.final"
   if [[ -n "$save_dir" ]]; then
     mkdir -p -- "$save_dir"
     cp "$old_tree/.config" "$save_dir/old.config"
@@ -191,7 +207,7 @@ if [[ -n "$new_defconfig" ]]; then
   cp "$new_defconfig" "$def_new"
   chmod --reference="$defconfig" "$def_new"
   echo "New symbols in the new series:"
-  cat "$tmp/newsyms"
+  cat "$tmp/newsyms.final"
   mv "$def_new" "$defconfig"
   def_new=
 fi

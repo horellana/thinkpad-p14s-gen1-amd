@@ -1,0 +1,16 @@
+# Options scripts/modules-by-default.sh keeps built in; every other option that
+# can be a module becomes one. One "NAME reason" per line, NAME without CONFIG_.
+EXT4_FS the root file system; Guix's initrd loads no module for it
+CRYPTO_XTS opens the encrypted root in the initrd, where nothing loads it on demand
+BINFMT_SCRIPT runs #! scripts; the kernel never asks for this module by itself
+FW_LOADER Guix sets the firmware directory at boot, only if the loader is already there
+FB keeps FB_EFI, the console that shows the passphrase prompt
+SERIO_I8042 the laptop's keyboard, to type the passphrase; i8042 options are on the command line
+KEYBOARD_ATKBD the laptop's keyboard, needed to type the passphrase
+SERIAL_8250 the serial console of the VM tests
+TCP_CONG_CUBIC as a module, the default would silently become Reno
+I2C ACPI_I2C_OPREGION, firmware code that uses I2C devices
+HWMON keeps battery and thermal sensors in sensors
+MQ_IOSCHED_DEADLINE the default scheduler of USB and SATA disks; as a module they would silently get none
+I2C_CHARDEV /dev/i2c-*, for fwupd and monitor tools; nothing loads the module on demand
+DMABUF_HEAPS_SYSTEM /dev/dma_heap/system, for graphics and camera programs; nothing loads the module on demand
