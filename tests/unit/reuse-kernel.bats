@@ -336,6 +336,62 @@ assert_compiled() {
   done
 }
 
+# ----------------------------------- an older Guix pin (CI-T448 and CI-T449)
+# With the real site script. The stored kernel was built before the pin moved;
+# no Guix of that commit can be set up here.
+
+OLDER_GUIX=1111111111111111111111111111111111111111
+
+# older_artifact: a stored kernel of this checkout's path, from the older Guix.
+older_artifact() {
+  [[ "$(ss_pinned_guix)" != "$OLDER_GUIX" ]]
+  ss_artifact n
+  ss_edit ".guix_commit = \"$OLDER_GUIX\""
+}
+
+@test "CI-T448 a kernel stored under an older Guix pin, with this checkout's path, is obtained and its files are not changed" {
+  local before url item
+  rk_real_site_script
+  # stored under the current pin it is obtained: the set-up works
+  ss_artifact n
+  rk_stored
+  rk_assert_stdout source=reused
+
+  rk_forget
+  older_artifact
+  before=$(tree_checksum "$SS_ART")
+  rk_stored
+  rk_assert_stdout source=reused
+  read -r url item <"$RK_REC/fetches"
+  [[ "$url" =~ ^http://127\.0\.0\.1:$RK_PORT/?$ && "$item" == "$RK_ITEM" ]]
+  [[ "$(cat "$RK_REC/authorized.1")" == "(public-key temporary)" ]]
+  [[ "$(tree_checksum "$SS_ART")" == "$before" ]]
+  [[ "$(jq -r .guix_commit "$SS_ART/kernel.json")" == "$OLDER_GUIX" ]]
+}
+
+@test "CI-T449 a kernel stored under an older Guix pin with another store path is still refused" {
+  local path
+  rk_real_site_script
+  for path in "$(ss_store_path a)" \
+    "$(ss_store_path n linux-thinkpad-p14s-gen1-amd-7.3.7)"; do
+    echo "description names $path"
+    rk_forget
+    older_artifact
+    ss_edit ".store_path = \"$path\""
+    rk_stored
+    assert_compiled
+  done
+}
+
+@test "CI-T449 a kernel stored under an older Guix pin with a damaged archive is still refused" {
+  rk_real_site_script
+  older_artifact
+  # the same size, another content
+  printf 'X' | dd of="$SS_ART/kernel.nar.zst" bs=1 seek=3 conv=notrunc status=none
+  rk_stored
+  assert_compiled
+}
+
 # ---------------------------------------------------------------- report
 
 # The words for each source.

@@ -6,17 +6,78 @@
 # server would, from the live site's directory STUB_HTTP_ROOT (200, or 404 for
 # what is not there). STUB_HTTP, words "GLOB=STATUS" matched against the path
 # below the site (the first one wins), makes it answer otherwise: an HTTP status,
-# 000 (cannot connect), 28 (timed out) or 18 (the transfer breaks off).
+# 000 (cannot connect), 28 (timed out) or 18 (the transfer breaks off), or "ok"
+# (as without a rule). "GLOB=S1,S2,..." answers the first request for a path
+# with S1, the second with S2, and so on; the last one repeats.
+#
+# STUB_LOG.events has one line "get PATH STATUS" per attempt, PATH being the
+# whole URL over file://, between the "pause SECONDS" lines of bin/sleep.
+# curl's own --retry is imitated (which failures it repeats, and its pauses,
+# through "sleep"), so that a script may retry with it or with a loop.
 [[ -z "${STUB_LOG:-}" ]] || printf 'curl %s\n' "$*" >>"$STUB_LOG"
 if [[ "${STUB_CURL_TIMEOUT:-}" == 1 ]]; then
   echo "curl: (28) Operation timed out" >&2
   exit 28
 fi
-url=''
-for arg in "$@"; do
-  [[ "$arg" != https://site.test/* && "$arg" != --url=https://site.test/* ]] || url=${arg#--url=}
+url='' file_url=''
+retry=0 delay=0 all=0 refused=0
+args=()
+while (($# > 0)); do
+  arg=$1
+  shift
+  case "$arg" in
+    --retry) retry=$1; shift ;;
+    --retry=*) retry=${arg#*=} ;;
+    --retry-delay) delay=$1; shift ;;
+    --retry-delay=*) delay=${arg#*=} ;;
+    --retry-max-time) shift ;;
+    --retry-max-time=*) ;;
+    --retry-all-errors) all=1 ;;
+    --retry-connrefused) refused=1 ;;
+    *)
+      args+=("$arg")
+      [[ "$arg" != https://site.test/* && "$arg" != --url=https://site.test/* ]] || url=${arg#--url=}
+      [[ "$arg" != file://* && "$arg" != --url=file://* ]] || file_url=${arg#--url=}
+      ;;
+  esac
 done
-[[ -n "$url" ]] || exec "${SS_REAL_CURL:?}" "$@"
+set -- "${args[@]}"
+
+events=${STUB_LOG:+$STUB_LOG.events}
+attempt=0
+
+event() { [[ -z "$events" ]] || printf '%s\n' "$*" >>"$events"; }
+
+# again STATUS HTTP_CODE: whether curl would make another attempt; pauses first.
+again() {
+  ((attempt < retry)) || return 1
+  case $2 in
+    408 | 429 | 500 | 502 | 503 | 504 | 522 | 524) ;;
+    *)
+      (($1 != 0)) || return 1
+      ((all || $1 == 6 || $1 == 28 || (refused && $1 == 7))) || return 1
+      ;;
+  esac
+  if [[ "$delay" == 0 ]]; then
+    sleep $((1 << attempt))
+  else
+    sleep "$delay"
+  fi
+  attempt=$((attempt + 1))
+}
+
+if [[ -z "$url" ]]; then
+  stdout=$(mktemp)
+  trap 'rm -f "$stdout"' EXIT
+  while :; do
+    rc=0
+    "${SS_REAL_CURL:?}" "$@" >"$stdout" || rc=$?
+    event "get $file_url $rc"
+    again "$rc" 000 || break
+  done
+  cat "$stdout"
+  exit "$rc"
+fi
 
 out='' write='' headers='' fail=0 body_too=0 head=0 max=0
 while (($# > 0)); do
@@ -56,46 +117,58 @@ done
 
 path=${url#https://site.test/}
 file=${STUB_HTTP_ROOT:?}/$path
-code=200
-[[ -f "$file" && "$path" != *..* ]] || code=404
-for rule in ${STUB_HTTP:-}; do
-  # shellcheck disable=SC2053 # a glob on purpose
-  if [[ "$path" == ${rule%=*} ]]; then
-    code=${rule##*=}
-    break
-  fi
-done
 
 body=$(mktemp)
 trap 'rm -f "$body"' EXIT
-rc=0
-case $code in
-  000) rc=7 ;;
-  28) rc=28 code=000 ;;
-  18)
-    rc=18 code=200
-    head -c $(($(stat -c %s "$file") / 2)) "$file" >"$body"
-    ;;
-  200)
-    cp "$file" "$body"
-    ((max == 0 || $(stat -c %s "$body") <= max)) || { rc=63 && : >"$body"; }
-    ;;
-  *)
-    echo "<html><body>status $code</body></html>" >"$body"
-    if ((fail)); then
-      rc=22
-      ((body_too)) || : >"$body"
+while :; do
+  # how often this path was asked for before
+  asked=0
+  [[ -z "$events" || ! -f "$events" ]] ||
+    asked=$(awk -v p="$path" '$1 == "get" && $2 == p { n++ } END { print n + 0 }' "$events")
+  code=200
+  [[ -f "$file" && "$path" != *..* ]] || code=404
+  for rule in ${STUB_HTTP:-}; do
+    # shellcheck disable=SC2053 # a glob on purpose
+    if [[ "$path" == ${rule%=*} ]]; then
+      IFS=, read -ra answers <<<"${rule##*=}"
+      answer=${answers[asked < ${#answers[@]} ? asked : ${#answers[@]} - 1]}
+      [[ "$answer" == ok ]] || code=$answer
+      break
     fi
-    ;;
-esac
-[[ -z "$headers" || "$code" == 000 ]] || printf 'HTTP/2 %s\r\n\r\n' "$code" >"$headers"
-if ((!head)) && [[ "$code" != 000 ]]; then
-  if [[ -n "$out" && "$out" != - ]]; then
-    [[ "$out" == /dev/null ]] || cp "$body" "$out"
-  else
-    cat "$body"
+  done
+  event "get $path $code"
+
+  rc=0
+  : >"$body"
+  case $code in
+    000) rc=7 ;;
+    28) rc=28 code=000 ;;
+    18)
+      rc=18 code=200
+      head -c $(($(stat -c %s "$file") / 2)) "$file" >"$body"
+      ;;
+    200)
+      cp "$file" "$body"
+      ((max == 0 || $(stat -c %s "$body") <= max)) || { rc=63 && : >"$body"; }
+      ;;
+    *)
+      echo "<html><body>status $code</body></html>" >"$body"
+      if ((fail)); then
+        rc=22
+        ((body_too)) || : >"$body"
+      fi
+      ;;
+  esac
+  [[ -z "$headers" || "$code" == 000 ]] || printf 'HTTP/2 %s\r\n\r\n' "$code" >"$headers"
+  if ((!head)) && [[ "$code" != 000 ]]; then
+    if [[ -n "$out" && "$out" != - ]]; then
+      [[ "$out" == /dev/null ]] || cp "$body" "$out"
+    else
+      cat "$body"
+    fi
   fi
-fi
+  again "$rc" "$code" || break
+done
 if [[ -n "$write" ]]; then
   write=${write//'%{http_code}'/$code}
   write=${write//'%{response_code}'/$code}

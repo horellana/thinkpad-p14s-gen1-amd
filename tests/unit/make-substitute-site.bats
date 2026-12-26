@@ -397,6 +397,164 @@ assert_republished() {
   ss_assert_kept b c
 }
 
+# ------------------------------------- repeated downloads (CI-T442 to CI-T444)
+# Over HTTP, with STUB_HTTP "PATH=S1,S2,..." answering the attempts for PATH in
+# turn (see fixtures/substitute-site/bin/curl). The previous kernels are a and b.
+
+# Failures that say nothing about what the site holds and may pass.
+PASSING=(000 28 18 500 502 503 504 429)
+
+# downloads: the three kinds of download of the live site.
+downloads() {
+  printf '%s\n' kernels.json "$B.narinfo" "$(ss_archive_of b)"
+}
+
+# flaky: the live site of this group.
+flaky() {
+  ss_artifact n
+  ss_live a b
+  ss_over_http
+}
+
+# attempts PATH: the attempts for PATH and every pause of the run, in order, as
+# "get" and "pause" words.
+attempts() {
+  awk -v p="$1" '$1 == "pause" || ($1 == "get" && $2 == p) { printf "%s%s", sep, $1; sep = " " }' \
+    "$STUB_LOG.events"
+}
+
+# assert_attempts PATH WORDS
+assert_attempts() {
+  [[ "$(attempts "$1")" == "$2" ]] || {
+    echo "$1: attempts and pauses '$(attempts "$1")', expected '$2'" >&2
+    cat "$STUB_LOG.events" >&2
+    return 1
+  }
+}
+
+# assert_pauses_wait: no pause of the run is of zero seconds.
+assert_pauses_wait() {
+  run command grep -E '^pause (0*(\.0*)?[smhd]?)?$' "$STUB_LOG.events"
+  [[ "$status" -eq 1 ]] || {
+    echo "a pause of no time: $output" >&2
+    return 1
+  }
+}
+
+# answering PATH=ANSWERS: run against that site.
+answering() {
+  echo "STUB_HTTP=$1"
+  ss_reset
+  export STUB_HTTP=$1
+  ss_run
+}
+
+# assert_full_publication: the new kernel and both previous ones, unchanged.
+assert_full_publication() {
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW" "$A" "$B"
+  ss_assert_kept a b
+}
+
+@test "CI-T442 a download that fails once and then answers gives a publication with every kernel, after one pause" {
+  local what failure
+  flaky
+  for what in $(downloads); do
+    for failure in "${PASSING[@]}"; do
+      answering "$what=$failure,ok"
+      assert_full_publication
+      assert_attempts "$what" "get pause get"
+      assert_pauses_wait
+    done
+  done
+}
+
+@test "CI-T442 a download that answers at the third attempt gives a publication with every kernel" {
+  local what
+  flaky
+  for what in $(downloads); do
+    answering "$what=18,503,ok"
+    assert_full_publication
+    assert_attempts "$what" "get pause get pause get"
+    assert_pauses_wait
+  done
+}
+
+@test "CI-T442 each download has its own three attempts" {
+  flaky
+  # every request of the run fails twice before it answers
+  answering "*=503,503,ok"
+  assert_full_publication
+  [[ "$(command grep -c '^get ' "$STUB_LOG.events")" -eq 15 ]]
+  [[ "$(command grep -c '^pause ' "$STUB_LOG.events")" -eq 10 ]]
+}
+
+@test "CI-T443 a download that fails three times fails the script, with no fourth attempt, no last pause and nothing signed" {
+  local what failure
+  flaky
+  for what in $(downloads); do
+    for failure in "${PASSING[@]}"; do
+      # a fourth attempt would get an answer
+      answering "$what=$failure,$failure,$failure,ok"
+      assert_unread
+      assert_attempts "$what" "get pause get pause get"
+      assert_pauses_wait
+    done
+  done
+}
+
+@test "CI-T444 what the site does not have is asked for only once" {
+  local what
+  flaky
+  for what in $(downloads); do
+    # a second attempt would find it
+    answering "$what=404,ok"
+    ss_assert_ok
+    assert_attempts "$what" "get"
+  done
+}
+
+@test "CI-T444 a file that a file:// site does not have is asked for only once" {
+  local archive
+  ss_artifact n
+  ss_live a b
+  archive=$(ss_archive_of a)
+  rm "${SS_LIVE:?}/${B:?}.narinfo" "${SS_LIVE:?}/${archive:?}"
+  ss_run
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW"
+  assert_attempts "$SS_URL/$B.narinfo" "get"
+  assert_attempts "$SS_URL/$archive" "get"
+
+  ss_reset
+  rm "${SS_LIVE:?}/kernels.json"
+  ss_run
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW"
+  assert_attempts "$SS_URL/kernels.json" "get"
+}
+
+@test "CI-T444 nothing of a broken transfer is used when the next attempt says not found" {
+  local archive
+  flaky
+  archive=$(ss_archive_of b)
+
+  answering "kernels.json=18,404,ok"
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW"
+  assert_attempts kernels.json "get pause get"
+
+  answering "$B.narinfo=18,404,ok"
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW" "$A"
+  assert_attempts "$B.narinfo" "get pause get"
+
+  answering "$archive=18,404,ok"
+  ss_assert_ok
+  ss_assert_site "$SS_OUT" "$NEW" "$A"
+  assert_attempts "$archive" "get pause get"
+}
+
 @test "CI-T147 an index that is not JSON, too large or of an unknown schema fails the script and nothing is signed" {
   local index
   ss_artifact n

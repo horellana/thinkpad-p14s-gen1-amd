@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stand-in for sleep in the unit tests of scripts/make-substitute-site.sh: it
+# does not wait, and notes the pause among the requests of bin/curl.
+[[ -z "${STUB_LOG:-}" ]] || printf 'pause %s\n' "$*" >>"$STUB_LOG.events"

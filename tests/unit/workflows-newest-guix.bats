@@ -531,6 +531,43 @@ forge_description() {
   [[ "$status" -eq 1 ]] || { echo "the key is left in: $output" >&2; return 1; }
 }
 
+# ------------------------------------------------------------------ CI-T447
+# The newest Guix is downloaded before the key file exists. "site-key-step" is
+# the simulator's record of the step that is given the substitute key.
+
+@test "CI-T447 publish has fetched and run the newest Guix before the step that is given the key" {
+  start
+  SIM_AFTER_JOB=check SIM_AFTER_HOOK=move_guix
+  ng_run
+  assert_results publish:success
+  local ran keyed
+  ran=$(line_of publish time-machine)
+  keyed=$(line_of publish site-key-step)
+  [[ -n "$ran" && -n "$keyed" ]] || { sim_dump; return 1; }
+  ((ran < keyed)) || { sim_dump; return 1; }
+  # the one the check job resolved
+  [[ "$(sed -n "${ran}p" "$SIM/log" | cut -f3)" == "$NG_NEWEST" ]]
+}
+
+# The newest Guix stops authenticating.
+spoil_guix() { SIM_UNAUTHENTIC=1; }
+
+@test "CI-T447 when publish cannot run the newest Guix, no step is given the key" {
+  start
+  ng_site "$NG_PINNED"
+  SIM_AFTER_JOB=confirm SIM_AFTER_HOOK=spoil_guix
+  nothing_published publish
+  assert_results confirm:success
+  no_calls site-key-step
+}
+
+@test "CI-T447 the step with the key still signs with the pinned Guix on PATH" {
+  start
+  ng_run
+  assert_results publish:success
+  [[ "$(ng_calls sign-site | cut -f1,2)" == "publish"$'\t'"$NG_PINNED" ]] || { sim_dump; return 1; }
+}
+
 # ------------------------------------------------------------------ CI-T437
 
 @test "CI-T437 publication shares the group kernel-substitute-site with kernel-build.yml and cancels nothing" {

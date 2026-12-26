@@ -3,7 +3,8 @@
 # shellcheck disable=SC2034
 # Fixtures for tests/unit/make-substitute-site.bats. Load after
 # tests/helpers/common and common.bash. guix is a stub (bin/guix), curl is a
-# logging wrapper, and the live site is a directory read over file://.
+# logging wrapper, sleep only notes the pause (bin/sleep), and the live site is a
+# directory read over file://.
 
 # ss_setup: call after common_setup.
 ss_setup() {
@@ -23,6 +24,7 @@ ss_setup() {
   export PATH="$SS_FIXTURES/bin:$PATH"
   export STUB_LOG="$TEST_ROOT/stub.log"
   : >"$STUB_LOG"
+  : >"$STUB_LOG.events"
   unset STUB_SIGN_FAIL STUB_CURL_TIMEOUT STUB_EXPECTED_OUTPUT STUB_EXPECTED_STATUS SS_EXPECTED
   unset STUB_HTTP STUB_NEWEST_COMMIT STUB_NEWEST_OUTPUT STUB_NEWEST_STATUS SUBSTITUTE_GUIX_COMMIT
 }
@@ -111,4 +113,5 @@ ss_signed() { command grep -c '^guix .*substitute-narinfo\.scm sign ' "$STUB_LOG
 ss_reset() {
   rm -rf "${SS_OUT:?}"
   : >"$STUB_LOG"
+  : >"$STUB_LOG.events"
 }

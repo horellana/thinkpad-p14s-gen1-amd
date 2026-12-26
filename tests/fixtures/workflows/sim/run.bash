@@ -346,6 +346,12 @@ _sim_step() {
       | test("secrets\\.KERNEL_UPDATE_SIGNING_KEY")] | any' "$SIM/workflow.json")" == true ]]; then
     printf '%s\tkey-step\t\t\n' "$job" >>"$SIM/log"
   fi
+  # and the same of the substitute key
+  if [[ "$has_env" == true ]] && [[ "$(jq -r "${step[@]}" \
+    '[.jobs[$j].steps[$i].env // {} | .[] | tostring
+      | test("secrets\\.SUBSTITUTE_SIGNING_KEY")] | any' "$SIM/workflow.json")" == true ]]; then
+    printf '%s\tsite-key-step\t\t\n' "$job" >>"$SIM/log"
+  fi
 
   : >"$JOBDIR/output"
   if [[ "$uses" == true ]]; then

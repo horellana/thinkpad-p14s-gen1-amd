@@ -46,10 +46,6 @@ rk_export() {
   run --separate-stderr timeout -k 10 300 \
     bash "$REPO_ROOT/scripts/export-kernel.sh" "$2" "$1" </dev/null
   ss_assert_ok
-  # The description names the system's Guix, which need not be the pinned one:
-  # it is the one the site script is told to accept besides it.
-  SUBSTITUTE_GUIX_COMMIT=$(jq -r .guix_commit "$2/kernel.json")
-  export SUBSTITUTE_GUIX_COMMIT
 }
 
 # rk_stored DIR ITEM: offer DIR to reuse-kernel.sh, as if the checkout's kernel
@@ -65,7 +61,10 @@ rk_stored() {
   local mask
   mask=$(umask)
   umask 022
+  # As in CI, nothing names a second Guix, although the description names the
+  # system's, which need not be the pinned one.
   run --separate-stderr env -u SUBSTITUTE_PUBLIC_KEY -u SUBSTITUTE_CONFIRMED_HASH \
+    -u SUBSTITUTE_GUIX_COMMIT \
     PATH="$RK_FIXTURES/int-bin:$PATH" SUBSTITUTE_EXPECTED_PATH="$2" \
     timeout -k 10 600 bash "$REPO_ROOT/scripts/reuse-kernel.sh" stored "$1" </dev/null
   umask "$mask"

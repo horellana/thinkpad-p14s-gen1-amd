@@ -5,7 +5,8 @@
 # Fixtures for tests/unit/reuse-kernel.bats. Load after tests/helpers/common and
 # tests/fixtures/substitute-site/common.bash and unit.bash (for ss_store_path,
 # ss_hash, ss_artifact and ss_edit). The script runs from a copy of the tree in
-# which make-substitute-site.sh is a stub; guix, sudo and timeout are stubs too.
+# which make-substitute-site.sh is a stub (unless rk_real_site_script); guix,
+# sudo and timeout are stubs too.
 
 RK_FIXTURES="$REPO_ROOT/tests/fixtures/reuse-kernel"
 
@@ -13,6 +14,9 @@ RK_FIXTURES="$REPO_ROOT/tests/fixtures/reuse-kernel"
 rk_setup() {
   RK_REPO="$TEST_ROOT/repo"
   copy_repo_tree "$RK_REPO" .guix-channel channel scripts keys
+  # The pinned Guix, as a checkout has it.
+  mkdir -p "$RK_REPO/ci"
+  cp "$REPO_ROOT/ci/channels.lock" "$RK_REPO/ci/channels.lock"
   cp "$RK_FIXTURES/make-substitute-site.sh" "$RK_REPO/scripts/make-substitute-site.sh"
   chmod 755 "$RK_REPO/scripts/make-substitute-site.sh"
 
@@ -31,6 +35,11 @@ rk_setup() {
   export STUB_LOG="$TEST_ROOT/stub.log"
   : >"$STUB_LOG"
   export PATH="$RK_FIXTURES/bin:$PATH"
+}
+
+# rk_real_site_script: the copied tree gets the real make-substitute-site.sh.
+rk_real_site_script() {
+  cp "$REPO_ROOT/scripts/make-substitute-site.sh" "$RK_REPO/scripts/make-substitute-site.sh"
 }
 
 # rk_teardown: stop a stub server the script left behind.
@@ -60,7 +69,8 @@ rk_run() {
   }
   cd "$TEST_ROOT/cwd" || return 1
   run --separate-stderr env -u SUBSTITUTE_EXPECTED_PATH -u SUBSTITUTE_PUBLIC_KEY \
-    -u SUBSTITUTE_CONFIRMED_HASH -u GITHUB_STEP_SUMMARY -u GITHUB_ENV \
+    -u SUBSTITUTE_CONFIRMED_HASH -u SUBSTITUTE_GUIX_COMMIT \
+    -u GITHUB_STEP_SUMMARY -u GITHUB_ENV \
     -u GITHUB_OUTPUT "${environment[@]}" \
     "$RK_REAL_TIMEOUT" -k 5 180 bash "$RK_REPO/scripts/reuse-kernel.sh" "$@" </dev/null
 }

@@ -3,7 +3,8 @@
 # the one of ci/channels.lock, which is the guix on PATH, and a newer one that
 # CI resolved and names in SUBSTITUTE_GUIX_COMMIT. The description's
 # guix_commit says which of them built the kernel. And what stays on a full
-# site: at most five kernels, those of the published version first.
+# site: at most five kernels, the published one and the pinned Guix's always, the
+# others by version, highest first, and within a version the last published first.
 # Fixtures: tests/fixtures/substitute-site/; its guix stub answers per Guix
 # revision, the newer one through "guix time-machine".
 
@@ -192,27 +193,27 @@ publishes() {
   [[ "$(command grep -c '^curl .*\.narinfo' "$STUB_LOG")" -le 5 ]]
 }
 
-@test "CI-T425 on a full site the oldest kernel of another version goes, not an older one of this version" {
+@test "CI-T425 on a full site the lowest version goes, although it is the last published" {
   ss_artifact n
-  # 7.3.60 and 7.3 are other versions than 7.3.6, although one holds the other
+  # 7.3 is below 7.3.6, and 7.3.60 above it, although one holds the other
   live a:7.3 b:7.3.6 c:7.3.60 d:7.3.6 f:7.3.6
-  publishes a b d f
+  publishes b c d f
 }
 
-@test "CI-T425 of two kernels of other versions the older one goes first" {
+@test "CI-T425 of two kernels of lower versions the lower one goes, not the earlier published one" {
   ss_artifact n
-  live a:7.3.5 b:7.3.4 c:7.3.6 d:7.3.6 f:7.3.6
-  publishes a c d f
+  live a:7.3.4 b:7.3.5 c:7.3.6 d:7.3.6 f:7.3.6
+  publishes b c d f
 }
 
-@test "CI-T426 a kernel of the published version that is the oldest stays, when the pinned Guix publishes" {
+@test "CI-T426 a kernel of a higher version that is the earliest published stays, when the pinned Guix publishes" {
   two_revisions n a
   built_by "$PINNED"
   live a:7.3.5 b:7.3.4 c:7.3.3 d:7.3.2 f:7.3.6
   publishes a b c f
 }
 
-@test "CI-T426 a kernel of the published version that is the oldest stays, when the newest Guix publishes" {
+@test "CI-T426 a kernel of a higher version that is the earliest published stays, when the newest Guix publishes" {
   two_revisions f n
   built_by "$NEWEST"
   export SUBSTITUTE_GUIX_COMMIT=$NEWEST
@@ -270,6 +271,79 @@ publishes() {
   ss_reset
   unset STUB_CURL_TIMEOUT
   publishes a b
+}
+
+# ------------------------------------------- by version (CI-T445 and CI-T446)
+
+@test "CI-T445 a delayed run on a site full of its version does not drop the higher one" {
+  two_revisions n a
+  built_by "$PINNED"
+  # wherever the higher one is in the index
+  live a:7.3.6 b:7.3.6 c:7.3.6 d:7.3.6 g:7.3.7
+  publishes a b c g
+  ss_reset
+  live g:7.4 a:7.3.6 b:7.3.6 c:7.3.6 d:7.3.6
+  publishes g a b c
+}
+
+@test "CI-T445 a delayed run of the newest Guix keeps the higher version and the pinned Guix's kernel" {
+  two_revisions p n
+  built_by "$NEWEST"
+  export SUBSTITUTE_GUIX_COMMIT=$NEWEST
+  live a:7.3.6 b:7.3.6 c:7.3.6 p:7.3.6 g:7.3.7
+  publishes a b p g
+}
+
+@test "CI-T446 versions are compared number by number, not as text" {
+  local row low high
+  ss_artifact n
+  for row in 7.9:7.10 7.3.9:7.3.10 7.4:7.4.1; do
+    low=${row%:*} high=${row#*:}
+    echo "$low is below $high"
+    ss_reset
+    live "b:$low" "c:$low" "d:$low" "f:$low" "a:$high"
+    publishes b c d a
+    ss_reset
+    live "a:$low" "b:$high" "c:$high" "d:$high" "f:$high"
+    publishes b c d f
+  done
+}
+
+@test "CI-T446 within a version the earliest published kernel goes, after all of higher versions are kept" {
+  ss_artifact n
+  live a:7.3.5 b:7.3.5 c:7.3.5 d:7.3.7 f:7.3.7
+  publishes a b d f
+}
+
+@test "CI-T446 a rollback below every listed version keeps the published kernel and the highest others" {
+  two_revisions n a
+  built_by "$PINNED"
+  live a:7.3.7 b:7.3.8 c:7.3.9 d:7.3.10 f:7.4
+  publishes b c d f
+}
+
+@test "CI-T446 a rollback by the newest Guix keeps its kernel and the pinned Guix's, although both are lowest" {
+  two_revisions p n
+  built_by "$NEWEST"
+  export SUBSTITUTE_GUIX_COMMIT=$NEWEST
+  live a:7.3.9 b:7.3.8 c:7.3.7 d:7.4 p:7.3.6
+  publishes a b d p
+}
+
+@test "CI-T446 a kernel's version is the one of its signed store path, whatever else claims" {
+  ss_artifact n
+  # an index that claims versions of its own
+  live a:7.3.5 b:7.3.4 c:7.3.3 d:7.3.2 f:7.3.1
+  jq --arg f "$(ss_hash f)" '.versions = {($f): "99.0"}' "$SS_LIVE/kernels.json" \
+    >"$TEST_ROOT/index.json"
+  cp "$TEST_ROOT/index.json" "$SS_LIVE/kernels.json"
+  publishes a b c d
+  # a store path that the signature does not cover
+  ss_reset
+  live a:7.3.5 b:7.3.4 c:7.3.3 d:7.3.2 f:7.3.1
+  echo "StorePath: $(ss_store_path f linux-thinkpad-p14s-gen1-amd-99.0)" \
+    >>"$SS_LIVE/$(ss_hash f).narinfo"
+  publishes a b c d
 }
 
 # ------------------------------------------------- the confirmed hash (CI-T429)

@@ -69,6 +69,23 @@ assert_server_gone() {
   assert_server_gone
 }
 
+@test "CI-T448 a kernel stored under an older Guix pin is restored identical, and the stored files are not changed" {
+  exported_item
+  jq '.guix_commit = "1" * 40' "$STORED/kernel.json" >"$TEST_ROOT/kernel.json"
+  cp "$TEST_ROOT/kernel.json" "$STORED/kernel.json"
+  local before
+  before=$(tree_checksum "$STORED")
+
+  rk_stored "$STORED" "$ITEM"
+  ss_assert_ok
+  [[ "$output" == source=reused ]]
+  local scm="$REPO_ROOT/tests/fixtures/export-kernel/store.scm"
+  guix repl -- "$scm" nar "$ITEM" "$TEST_ROOT/item.nar"
+  guix repl -- "$scm" nar "$RK_REC/restored" "$TEST_ROOT/restored.nar"
+  cmp "$TEST_ROOT/item.nar" "$TEST_ROOT/restored.nar"
+  [[ "$(tree_checksum "$STORED")" == "$before" ]]
+}
+
 @test "CI-T216 a stored kernel with a right archive checksum but a false nar hash is not restored" {
   exported_item
   # The export as it is gets reused, so the refusal is about the change.

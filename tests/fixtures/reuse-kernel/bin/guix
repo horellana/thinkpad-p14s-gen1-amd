@@ -11,6 +11,8 @@
 #                                               (fails at once), silent (stays
 #                                               and never writes the port)
 #   repl -- .../fetch-item.scm URL ITEM         RK_FETCH: ok (default), fail, hang
+#   repl -- .../substitute-narinfo.scm ...      as fixtures/substitute-site/bin/guix,
+#                                               for the real site script
 #   archive --authorize                         keeps stdin, exits
 #                                               RK_AUTHORIZE_STATUS (default 0)
 # The helpers must be the files of the tree under test (RK_REPO).
@@ -85,6 +87,11 @@ case ${script##*/} in
       fail) exit 1 ;;
       hang) exec sleep 297 ;;
     esac
+    ;;
+  substitute-narinfo.scm)
+    helper "$script" substitute-narinfo.scm
+    exec env -u STUB_LOG -u STUB_SIGN_FAIL \
+      "$(dirname "${BASH_SOURCE[0]}")/../../substitute-site/bin/guix" repl -- "$script" "$@"
     ;;
   *) fail "unexpected helper: $script" ;;
 esac
