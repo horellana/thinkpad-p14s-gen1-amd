@@ -31,9 +31,13 @@ or builds anything with it.
 
 ### Requirement: Current kernels are not displaced
 
-The site SHALL keep the packaged version for CI's pinned Guix and for the newest Guix
-when it drops older kernels.
+When the site is full, it SHALL keep the kernel being published and the one for CI's
+pinned Guix, and SHALL drop lower versions before higher ones.
 
 #### Scenario: Site is full
 - **WHEN** a kernel is added and the site already holds its maximum
-- **THEN** the oldest kernel that is not current is dropped
+- **THEN** a kernel of the lowest version is dropped, the earliest published first
+
+#### Scenario: A delayed run publishes an older version
+- **WHEN** a run that started before a kernel update publishes after it
+- **THEN** the updated kernel stays on the site

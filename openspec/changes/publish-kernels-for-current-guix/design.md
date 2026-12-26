@@ -30,12 +30,12 @@ Hub credential in CI and would change the Guix under the tests every day.
 pinned one or the one resolved in D1, and computes the expected path with it. The rest
 of its checks do not change, including the confirmed hash.
 
-### D3. The site marks what is current
+### D3. The site drops the oldest version first
 
-A kernel is current if its version, which its store path shows, is the packaged one. Any
-publication can tell, without computing the path for the other Guix. Other kernels are
-dropped first, and the path being published always stays. The maximum
-rises from three to five, about 150 MB, well within the 1 GB that Pages allows.
+The kernel being published and the pinned Guix's kernel always stay. The rest stay by
+version, highest first, and within a version the last published first. A run that started
+before a kernel update and ends after it therefore cannot remove the newer kernel. The
+maximum rises from three to five, about 150 MB, well within the 1 GB that Pages allows.
 
 ### D4. When it runs
 
@@ -53,6 +53,7 @@ The newest Guix may bring a compiler that nobody tried on this kernel. `build` r
 A deployment replaces the whole site. Publishing only the new kernel because the old
 ones could not be read would remove the other current kernel. The script fails instead,
 for every workflow that publishes; only a 404 for `kernels.json` means a new site.
+Passing errors are common, so each download is tried three times; a 404 is not repeated.
 
 ## Risks / Trade-offs
 
