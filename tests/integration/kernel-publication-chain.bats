@@ -49,8 +49,11 @@ exported_item() {
 }
 
 # publish DESCRIPTION_DIR OUT_DIR: the real site script with key "one", the live
-# site being SS_SITE_URL. SS_CONFIRMED is the confirmed hash.
+# site being SS_SITE_URL. SS_CONFIRMED is the confirmed hash. The items are
+# exported with the system's Guix, which need not be the pinned one.
 publish() {
+  local -x SUBSTITUTE_GUIX_COMMIT
+  SUBSTITUTE_GUIX_COMMIT=$(jq -r .guix_commit "$1/kernel.json")
   ss_run_script "$1" "$TEST_ROOT/keys/one/key.sec" "$2" "$SS_SITE_URL"
 }
 
