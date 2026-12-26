@@ -31,14 +31,15 @@ laptop did not use and that the keep list does not name SHALL NOT be built.
 ### Requirement: Modules load on demand
 
 A module SHALL be loaded only when its hardware or feature is present or requested,
-without manual steps.
+without manual steps. Modules that nothing can request by itself SHALL be either listed as
+built in or documented as loaded by hand.
 
 #### Scenario: USB disk plugged in
 - **WHEN** a USB disk with a supported file system is connected and mounted
 - **THEN** its drivers load by themselves
 
 #### Scenario: Feature not used
-- **WHEN** the laptop has started and no container or virtual machine has run
+- **WHEN** the laptop has started and no container or USB disk has been used
 - **THEN** the modules that only those use are not loaded
 
 ### Requirement: The laptop keeps working

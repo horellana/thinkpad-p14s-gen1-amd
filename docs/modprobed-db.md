@@ -1,6 +1,8 @@
 # Collecting modules with modprobed-db
 
-`scripts/regenerate-defconfig.sh` trims the kernel with `localmodconfig`. Its
+`scripts/regenerate-defconfig.sh` makes a module of every option that can be one
+(except those in `builtin-options.list`) and then trims the kernel with
+`localmodconfig`. Its
 input is the list of modules this machine actually loads, collected over weeks
 with `modprobed-db`, plus the versioned `keep-modules.list`. The collection runs
 in the user's guix-home, outside this repository.
@@ -102,7 +104,25 @@ add its modules to `keep-modules.list`.
 
 ## 5. Feed the database to the defconfig
 
-When the collection is long enough (task 4.2):
+**Caution.** Drivers that used to be built in are now modules, and the database
+could not see them while they were built in. A regeneration with `--modules` now
+removes those it never saw. Until step 2 of the change `trim-kernel-to-modules`
+has been reviewed, regenerate with `--keep-unused`, which needs no database and
+removes no driver:
+
+```sh
+scripts/regenerate-defconfig.sh --keep-unused \
+  --source <path to an unpacked kernel source tree> \
+  --base channel/thinkpad-p14s-gen1-amd/packages/aux-files/p14s-gen1-amd.defconfig
+```
+
+Without `--base` it starts from Guix's configuration and brings back the drivers
+that earlier regenerations removed. Collect for at least a week of normal use of
+a kernel built this way. Before any `--modules` run made sooner, add names such
+as `rtc_cmos`, `loop`, `sd_mod`, `nls_cp437` and `button` to
+`keep-modules.list`.
+
+To remove unused drivers, after that review:
 
 ```sh
 scripts/regenerate-defconfig.sh \
@@ -111,8 +131,11 @@ scripts/regenerate-defconfig.sh \
 ```
 
 The script merges the database with `keep-modules.list` (hyphens normalised to
-underscores, deduplicated), runs `localmodconfig` on Guix's base configuration,
-applies `trim.config`, and saves the result as the repository defconfig.
+underscores, deduplicated), converts Guix's base configuration with
+`scripts/modules-by-default.sh`, runs `localmodconfig` on it, applies
+`trim.config`, converts again (a cut can free options that were forced to be
+built in), applies `trim.config` once more, and saves the result as the
+repository defconfig.
 `--base <config>` overrides the base configuration (default: the newest
 `<series>-x86_64.conf` Guix ships). Then run the tests and the build: the
 required-options phase fails the build if a trim removed something needed.

@@ -9,9 +9,14 @@ or on Guix's configuration for the current series.
 - Configuration: a versioned defconfig in this repository. The build only reads
   it. A build phase checks `required-options.txt` against the generated
   `.config` and fails within minutes if a required option is missing.
-- Trimmed: only the modules this machine uses (collected with modprobed-db plus
-  `keep-modules.list`), no Intel/NVIDIA GPUs, no IPMI, no `DEBUG_INFO`,
-  `CONFIG_LSM="landlock,yama"`.
+- Every option that can be a module is one, except those listed with a reason in
+  `builtin-options.list`.
+- Trimmed: modules not used on this machine are removed (collected with
+  modprobed-db plus `keep-modules.list`), no Intel/NVIDIA GPUs, no IPMI, no
+  `DEBUG_INFO`, `CONFIG_LSM="landlock,yama"`. Drivers that used to be built in
+  are now modules and are not removed yet.
+- `/proc/config.gz` exists only after `sudo modprobe configs`.
+- `/dev/sg*` (CD writing, `sg_*` tools) exists only after `sudo modprobe sg`.
 - Distributed as an authenticated channel: commits are GPG-signed and
   `.guix-authorizations` names the signing key.
 
@@ -65,7 +70,8 @@ channel/                 only Guile modules and their aux files (what guix pull 
   thinkpad-p14s-gen1-amd/packages/linux.scm       package; %linux-version and %linux-hash
   thinkpad-p14s-gen1-amd/packages/aux-files/      defconfig, required-options.txt,
                                                   check-required-options.sh
-scripts/                 update-linux.sh, regenerate-defconfig.sh, smoke-check.sh,
+scripts/                 update-linux.sh, regenerate-defconfig.sh,
+                         modules-by-default.sh, smoke-check.sh,
                          verify.sh (stages/), vm/ (VM tests), firmware-allowlist.txt,
                          export-kernel.sh, make-substitute-site.sh, newest-guix.sh,
                          check-newest-guix.sh
@@ -73,6 +79,7 @@ keys/                    pinned kernel.org signing keys (kernel-org.gpg),
                          signatures/ (verified linux-<version>.tar.sign per version) and
                          substitutes.pub (kernel substitutes)
 keep-modules.list        modules kept regardless of what modprobed-db saw
+builtin-options.list     options that stay built in, with the reason for each
 trim.config              =y cuts applied when regenerating the defconfig
 manifest.scm             tools for tests (manifest-kernel.scm may add the slow-test tools)
 tests/                   bats: unit/, integration/, vm/, stubs/, fixtures/, helpers/
@@ -96,12 +103,22 @@ version and go back: [docs/kernel-updates.md](docs/kernel-updates.md).
 By hand, only with `scripts/update-linux.sh`. It reads kernel.org's
 `latest_stable` (or takes `--to VERSION`), verifies the PGP signature against
 `keys/` (keeping it in `keys/signatures/`), rewrites the version and hash, and
-builds. Never edit `%linux-version` or `%linux-hash` by hand.
+builds. On a new series it also makes a module of every option that can be one
+and is not in `builtin-options.list`. Never edit `%linux-version` or
+`%linux-hash` by hand.
 
 ## Regenerating the defconfig
 
-`scripts/regenerate-defconfig.sh --modules <modprobed-db file> --source <kernel tree>`.
-See `docs/modprobed-db.md`.
+Until step 2 of the change `trim-kernel-to-modules` (removing unused drivers)
+has been reviewed, keep every driver:
+
+```sh
+scripts/regenerate-defconfig.sh --keep-unused --source <kernel tree> \
+  --base channel/thinkpad-p14s-gen1-amd/packages/aux-files/p14s-gen1-amd.defconfig
+```
+
+`scripts/regenerate-defconfig.sh --modules <modprobed-db file> --source <kernel tree>`
+removes drivers. Read `docs/modprobed-db.md`, section 5, before running it.
 
 ## Initrd modules
 

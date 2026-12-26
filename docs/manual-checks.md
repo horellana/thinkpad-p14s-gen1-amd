@@ -38,6 +38,46 @@ smoke check already reports (module loaded, firmware messages) are not repeated.
 - [x] No unexpected firmware load failures in `sudo dmesg`. (2026-12-06, 7.3.6-p14s-gen1-amd; `docs/results/manual-checks.md`)
 - [ ] Power: on battery, no unusual drain or heat over a short idle period.
 
+## Drivers as modules
+
+For a kernel where every option that can be a module is one. VM tests do not
+have the laptop's hardware. If it does not boot or a check fails, the way back is
+the previous system generation in the GRUB menu.
+
+At boot:
+
+- [ ] The disk passphrase prompt is visible and the keyboard types into it.
+- [ ] `findmnt /boot/efi` and `findmnt /sys/firmware/efi/efivars` print both mounts
+  (their file systems are modules now, and a failed efivars mount is silent).
+
+Right after boot, before plugging or starting anything:
+
+- [ ] `lsmod` does not list `bridge`, `overlay`, `veth` or `usb_storage`,
+  unless a service of the laptop, or udev for its hardware, loads them at boot.
+  Note the ones that are loaded and why.
+
+For each of the next three, run `lsmod` before and after, without any
+`modprobe`:
+
+- [ ] A USB disk: plug it in and mount it. It works, and `usb_storage` or `uas`,
+  `sd_mod` and its file system's module appear (where not loaded already).
+- [ ] A container (`docker run` of a local image): it runs with network, and
+  modules such as `overlay`, `veth` and `bridge` appear.
+- [ ] A virtual machine (QEMU with `-enable-kvm`): it starts. The
+  processor itself makes `kvm` and `kvm_amd` load at boot, so they are listed
+  before it too.
+
+Power and sensors:
+
+- [ ] `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver` prints
+  `acpi-cpufreq`, `lsmod` lists `acpi_cpufreq`, and frequencies change under
+  load.
+- [ ] The battery shows its charge (`/sys/class/power_supply/`).
+- [ ] `guix shell lm-sensors -- sensors` shows the temperature sensors.
+
+Pass: every item holds. Fail: record the `dmesg` lines and the module. A module
+that does not load by itself goes back to `builtin-options.list` with its reason.
+
 ## M10. USB dock Ethernet (RTL8153)
 
 Dock: hub `0a05:7211`, RTL8153 (`r8152`), webcam, HID receivers. The ASM1153

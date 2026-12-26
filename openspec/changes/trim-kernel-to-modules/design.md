@@ -49,16 +49,23 @@ loading and shell scripts. The list starts with:
 | `TCP_CONG_CUBIC` | as a module, the default would silently become Reno |
 | `I2C` | `ACPI_I2C_OPREGION`: firmware code that uses I2C devices |
 | `HWMON` | keeps battery and thermal sensors in `sensors` |
+| `MQ_IOSCHED_DEADLINE` | the default scheduler of USB and SATA disks; as a module they would silently get none |
+| `I2C_CHARDEV`, `DMABUF_HEAPS_SYSTEM` | `/dev/i2c-*` and `/dev/dma_heap/system`; nothing loads these modules on demand |
 
 `nvme`, `xhci_pci` and `dm-crypt` are modules, already named for the initrd.
 `acpi-cpufreq` also becomes a module; its hardware loads it.
 
-With that list the trial gives 2,129 built in (from 2,301) and 466 modules (from 303).
+The last three came from checking every converted module for a way to load by itself: an
+alias, a dependent module or a request in the kernel's code. Two useful ones have none
+and stay modules, loaded by hand: `configs` (`/proc/config.gz`) and `sg` (`/dev/sg*`, for
+CD writing and `sg_*` tools; building it in would force the whole SCSI layer in).
+
+With that list 7.3.11 has 2,133 options built in (from 2,301) and 463 modules (from 303).
 Options that something else forces to be built in, such as `BLK_DEV_BSG_COMMON`, are not
-listed: they cannot be modules. Nine sub-options that only exist when their parent is
+listed: they cannot be modules. Eight sub-options that only exist when their parent is
 built in disappear: `PROC_EVENTS`, `MD_AUTODETECT`, `PCI_NPEM`, `INTEL_SOC_PMIC`,
-`INTEL_SOC_PMIC_CHTWC`, `PWM_CRC`, `SERIAL_DEV_CTRL_TTYPORT`, `SERIAL_SCCNXP_CONSOLE` and
-`DMABUF_HEAPS_SYSTEM_CC_SHARED`. No driver of this laptop is among them.
+`INTEL_SOC_PMIC_CHTWC`, `PWM_CRC`, `SERIAL_DEV_CTRL_TTYPORT` and
+`SERIAL_SCCNXP_CONSOLE`. No driver of this laptop is among them.
 
 ### D2a. One script does the conversion
 

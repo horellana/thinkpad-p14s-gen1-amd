@@ -58,7 +58,14 @@ Which version:
   as it is stable if the packaged series is end of life or no longer listed;
 - never a release candidate or an older series.
 
-A new series stops if it loses an option that the defconfig sets to `y` or `m`
+A new series regenerates the defconfig and then runs
+`scripts/modules-by-default.sh`: an option that can be a module becomes one, so a
+driver that Linux now builds in by default does too. The exceptions are in
+`builtin-options.list`. A series that no longer has a listed option, or cannot
+build it in, stops the update, and the run's log names the option. A point
+release converts nothing.
+
+A new series also stops if it loses an option that the defconfig sets to `y` or `m`
 and `ci/accepted-lost-options.txt` does not list. Point releases of the current
 series then go on. They also go first after a new series failed for another
 reason.
@@ -123,6 +130,14 @@ does not need them, add each as a `CONFIG_X` line to
 `ci/accepted-lost-options.txt`, with a comment that says why, in a signed commit
 on `master`. The next run tries the series again. If it needs one, leave the
 series stopped and change the configuration yourself (`docs/modprobed-db.md`).
+
+## A listed built-in option is gone
+
+The issue is `linux <version> update stopped` and the run's log names the option.
+`ci/accepted-lost-options.txt` does not help here. Remove or replace its line in
+`builtin-options.list`, in a signed commit on `master`, after checking what the
+reason on that line needs. If the defconfig also sets the option, the series may
+then stop as in "Accept a lost option".
 
 ## Go back to the previous kernel
 

@@ -12,7 +12,8 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
   - `channel/thinkpad-p14s-gen1-amd/packages/linux.scm`: the package.
   - `channel/thinkpad-p14s-gen1-amd/packages/aux-files/`: defconfig,
     `required-options.txt`, `check-required-options.sh`.
-- `scripts/`: `update-linux.sh`, `regenerate-defconfig.sh`, `smoke-check.sh`,
+- `scripts/`: `update-linux.sh`, `regenerate-defconfig.sh`,
+  `modules-by-default.sh`, `smoke-check.sh`,
   `verify.sh` (with `stages/`), `vm/` (level A and B VM tests),
   `firmware-allowlist.txt`, `authenticate-channel.sh`,
   `plan-kernel-update.sh`, `pick-kernel-update.sh`,
@@ -39,7 +40,8 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
   under `channel/`: `guix pull` of this channel compiles every `.scm` there.
 - `keys/` (kernel.org keyring; `keys/signatures/` holds the verified
   `linux-<version>.tar.sign` per version; `keys/substitutes.pub` is the public
-  key of the kernel substitutes), `keep-modules.list`, `trim.config`,
+  key of the kernel substitutes), `keep-modules.list`, `builtin-options.list`,
+  `trim.config`,
   `manifest.scm`, `tests/`, `docs/`, `openspec/`.
 - No nonguix imports anywhere in `channel/`.
 
@@ -51,7 +53,7 @@ Tools come from `manifest.scm` (bats, shellcheck, ...).
   `guix shell --pure -m manifest.scm -- bats -r tests/unit`
 - Integration (needs system `guix` and its daemon, no network):
   `guix shell -m manifest.scm -- bats -r tests/integration --filter-tags '!slow'`
-- Slow (real kernel source; runs `make *defconfig`/`localmodconfig`, never
+- Slow (real kernel source; runs `make *defconfig`/`localmodconfig`/`yes2modconfig`, never
   compiles the kernel, never downloads; skips with a message if the variable is
   unset):
   `KERNEL_SOURCE_TARBALL=<path> guix shell -m manifest.scm -m manifest-kernel.scm -- bats -r tests/integration --filter-tags slow`
@@ -122,16 +124,40 @@ on GitHub yet; `docs/kernel-updates.md`). By hand or in that workflow, only with
 VERSION` takes that version instead of `latest_stable`, `--save-configs DIR`
 keeps the old and new full configurations on a series change).
 It also stores the verified `linux-<version>.tar.sign` in `keys/signatures/`,
-which `post-build` uses.
+which `post-build` uses. When a new series regenerates the defconfig it also runs
+`scripts/modules-by-default.sh`; a new series without an option listed in
+`builtin-options.list` stops the update, naming it. A point release converts
+nothing.
 Never edit `%linux-version` or `%linux-hash` in `linux.scm` by hand. The script
 does not commit or push.
 
 ## Regenerating the defconfig
 
-`scripts/regenerate-defconfig.sh --modules <modprobed-db file> --source <kernel tree> [--base <config>]`.
-Input is the modprobed-db list plus `keep-modules.list`; `trim.config` holds the
-`=y` cuts. Collection is described in `docs/modprobed-db.md`. Do not hand-edit
-the defconfig.
+`scripts/regenerate-defconfig.sh (--modules <modprobed-db file> | --keep-unused) --source <kernel tree> [--base <config>]`.
+
+Until step 2 of the change `trim-kernel-to-modules` has been reviewed, use
+`--keep-unused --base channel/thinkpad-p14s-gen1-amd/packages/aux-files/p14s-gen1-amd.defconfig`.
+A normal regeneration (`--modules`) now also removes drivers that used to be
+built in and were never seen by modprobed-db; before running one, names such as
+`rtc_cmos`, `loop`, `sd_mod`, `nls_cp437` and `button` must be in
+`keep-modules.list`.
+
+`--keep-unused` takes no module list and removes no driver. It and `--modules`
+exclude each other, and one is required. With `--modules`, input is the
+modprobed-db list plus `keep-modules.list`. `trim.config` holds the `=y` cuts.
+Both modes run `scripts/modules-by-default.sh` on the base (before
+`localmodconfig`) and again after `trim.config`, which is then merged once more.
+Collection is described in `docs/modprobed-db.md`. Do not hand-edit the
+defconfig.
+
+## Modules by default
+
+`scripts/modules-by-default.sh SOURCE_DIR` converts `SOURCE_DIR/.config` in
+place: every option that can be a module becomes one, except those in
+`builtin-options.list` (`NAME reason` per line, without `CONFIG_`). It fails on a
+missing list, a line without a reason, or a listed option that does not end built
+in. A slow test fails if the committed defconfig builds in an option that could
+be a module and is not listed.
 
 ## Branches and merging
 

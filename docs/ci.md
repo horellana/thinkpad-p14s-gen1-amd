@@ -94,7 +94,8 @@ Accepted risk: green CI is enough to merge. A change to `channel/**`, the
 defconfig, `keep-modules.list`, `trim.config` or the LLVM pin can reach
 `master` without having been booted, and without having been built if nobody
 looks at `kernel-build`, which is not required. A change to only
-`keep-modules.list`, `trim.config` or `manifest-kernel.scm` does not start it:
+`keep-modules.list`, `builtin-options.list`, `trim.config` or
+`manifest-kernel.scm` does not start it:
 the package does not read them. Checking it, and running
 `scripts/verify.sh` before merging such a change, is the maintainer's call.
 
