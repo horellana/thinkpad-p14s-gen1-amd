@@ -8,7 +8,7 @@ which is pinned. When Guix changes the compiler or another tool of the recipe, a
 
 ## What Changes
 
-- A daily job computes the kernel's store path with the newest Guix. If the site does
+- A job, every six hours and after an automatic update, computes the kernel's store path with the newest Guix. If the site does
   not offer it, CI builds the kernel with that Guix and publishes it as well.
 - The site keeps the packaged version for both Guix revisions, besides earlier kernels.
 - The pin in `ci/channels.lock` stays the one the tests use, and is still raised by

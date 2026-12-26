@@ -4,7 +4,7 @@
 
 ### Requirement: The packaged kernel is offered for the newest Guix
 
-At least once a day, CI SHALL compute the packaged kernel's store path with the newest
+At least every six hours, and after an automatic kernel update, CI SHALL compute the packaged kernel's store path with the newest
 commit of Guix's main branch. If the site does not offer that path, CI SHALL build,
 confirm, sign and publish it.
 
