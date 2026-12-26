@@ -260,7 +260,8 @@ It looks under `$XDG_CACHE_HOME/guix/checkouts-v2`, by default
 URL. `NEWEST_GUIX_LOCK` (optional) names another lock file; unset, it is
 `ci/channels.lock`.
 
-This workflow has not run on GitHub yet.
+Its `check` and `build` jobs ran on GitHub from a throwaway branch
+(`docs/results/newest-guix.md`); `confirm` and `publish` have not run yet.
 
 ## How CI pins Guix
 

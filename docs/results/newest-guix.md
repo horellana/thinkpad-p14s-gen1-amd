@@ -21,3 +21,18 @@ checkout it worked.
 Both revisions give the same store path for kernel 7.3.11, although their
 derivations differ, so that day a laptop with the newest Guix could download the
 published kernel.
+
+## A build with the newest Guix
+
+2026-12-26, run 51871694751 on a throwaway branch: this workflow, started by a push,
+with a comment added to the defconfig so that the site did not have the kernel.
+
+| Step | Time |
+|---|---|
+| `check` job, which found the kernel missing | 3 min 33 s |
+| Build and `post-build` checks | 41 min |
+| Emulated level A boot, 10 of 10 checks | 2 min 44 s |
+| `build` job in total | 45 min 32 s |
+
+The exported description names the newest Guix's commit (f511dbe). `confirm` and
+`publish` only run on `master` and were skipped.
