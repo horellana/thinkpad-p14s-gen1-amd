@@ -71,6 +71,8 @@ nothing, and that is the test of the committed defconfig.
 
 - `regenerate-defconfig.sh` runs it on the base before `localmodconfig`, so that unused
   drivers that were built in are removed too, and `trim.config` still has the last word.
+  It converts again after `trim.config`, and merges that file once more: a cut can free
+  options that were forced to be built in (Guix's `IMA` forces the TPM drivers).
   `--keep-unused` skips `localmodconfig`; step 1 uses it with today's defconfig as base.
 - `update-linux.sh` runs it when a new series regenerates the defconfig. Otherwise a new
   driver that Linux builds in by default would fail the test and stop the automatic
@@ -78,8 +80,8 @@ nothing, and that is the test of the committed defconfig.
 
 ### D2b. The level A test loads modules like a real system
 
-Its guest has no udev. It loads what each check needs by name today; it also needs a
-name for what was built in, such as the clock that wakes it from sleep.
+Its guest has no udev. It loads what each check needs by name today. Before sleeping it
+also needs `rtc_cmos`, the clock that wakes it, and `button`, for the runner's power key.
 
 ### D3. Options that cannot be modules
 
