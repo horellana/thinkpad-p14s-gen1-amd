@@ -32,15 +32,54 @@ the laptop needs them.
 
 ### D2. What stays built in
 
-A list, `builtin-options.list`, with a reason per line. It starts with:
+`builtin-options.list`, at the repository root, one `NAME reason` per line (the name
+without `CONFIG_`). A trial on the real 7.3.11 source converts 201 options, but doing it
+without exceptions would lose the screen that asks for the disk passphrase, firmware
+loading and shell scripts. The list starts with:
 
-- `ext4`: Guix's initrd does not load a module for it. Other boot drivers can be modules
-  if they are in the package's `base-initrd-modules`, as `dm-crypt` is today.
-- What the first program or the console needs before modules can load.
-- What a required feature forces to be built in.
+| Option | Why |
+|---|---|
+| `EXT4_FS` | the root file system; Guix's initrd loads no module for it |
+| `CRYPTO_XTS` | opens the encrypted root in the initrd, where nothing loads it on demand |
+| `BINFMT_SCRIPT` | runs `#!` scripts; the kernel never asks for this module by itself |
+| `FW_LOADER` | Guix sets the firmware directory at boot, only if the loader is already there |
+| `FB` | keeps `FB_EFI`, the console that shows the passphrase prompt |
+| `SERIO_I8042`, `KEYBOARD_ATKBD` | the laptop's keyboard, needed to type the passphrase; `i8042` options are on the kernel command line |
+| `SERIAL_8250` | the serial console of the VM tests |
+| `TCP_CONG_CUBIC` | as a module, the default would silently become Reno |
+| `I2C` | `ACPI_I2C_OPREGION`: firmware code that uses I2C devices |
+| `HWMON` | keeps battery and thermal sensors in `sensors` |
 
-`nvme` and `xhci-pci` are already named for the initrd, so they are candidates for
-modules. If the laptop does not boot with one, it returns to the list.
+`nvme`, `xhci_pci` and `dm-crypt` are modules, already named for the initrd.
+`acpi-cpufreq` also becomes a module; its hardware loads it.
+
+With that list the trial gives 2,129 built in (from 2,301) and 466 modules (from 303).
+Options that something else forces to be built in, such as `BLK_DEV_BSG_COMMON`, are not
+listed: they cannot be modules. Nine sub-options that only exist when their parent is
+built in disappear: `PROC_EVENTS`, `MD_AUTODETECT`, `PCI_NPEM`, `INTEL_SOC_PMIC`,
+`INTEL_SOC_PMIC_CHTWC`, `PWM_CRC`, `SERIAL_DEV_CTRL_TTYPORT`, `SERIAL_SCCNXP_CONSOLE` and
+`DMABUF_HEAPS_SYSTEM_CC_SHARED`. No driver of this laptop is among them.
+
+### D2a. One script does the conversion
+
+`scripts/modules-by-default.sh SOURCE_DIR` converts `SOURCE_DIR/.config` in place:
+`olddefconfig`; `yes2modconfig`; the options it turned into modules and then the list are
+put over the previous configuration (so that sub-options of a listed option survive);
+`olddefconfig`. It fails naming a listed option that does not end built in, which covers
+a name that does not exist, and a line without a reason. Running it twice changes
+nothing, and that is the test of the committed defconfig.
+
+- `regenerate-defconfig.sh` runs it on the base before `localmodconfig`, so that unused
+  drivers that were built in are removed too, and `trim.config` still has the last word.
+  `--keep-unused` skips `localmodconfig`; step 1 uses it with today's defconfig as base.
+- `update-linux.sh` runs it when a new series regenerates the defconfig. Otherwise a new
+  driver that Linux builds in by default would fail the test and stop the automatic
+  update for no good reason.
+
+### D2b. The level A test loads modules like a real system
+
+Its guest has no udev. It loads what each check needs by name today; it also needs a
+name for what was built in, such as the clock that wakes it from sleep.
 
 ### D3. Options that cannot be modules
 

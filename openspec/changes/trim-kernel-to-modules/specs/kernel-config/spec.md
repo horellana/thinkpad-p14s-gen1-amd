@@ -58,3 +58,16 @@ in the tests.
 #### Scenario: New series adds options
 - **WHEN** an update makes the configuration exceed a limit
 - **THEN** the check fails, naming the options that were added
+
+#### Scenario: New series builds in a new driver
+- **WHEN** an update to a new series enables, by default, a driver that can be a module
+- **THEN** the updated configuration has it as a module and the update does not stop
+
+## MODIFIED Requirements
+
+### Requirement: No drivers foreign to the model
+The defconfig MUST NOT enable Intel or NVIDIA GPU drivers (`DRM_I915`, `DRM_XE`, `DRM_NOUVEAU`), the IPMI interface, or the amd-pstate driver (this model's firmware exposes no ACPI CPPC, so cpufreq uses `acpi-cpufreq`).
+
+#### Scenario: Foreign drivers excluded
+- **WHEN** the built kernel's `.config` is inspected
+- **THEN** `DRM_I915`, `DRM_XE`, `DRM_NOUVEAU`, `IPMI_HANDLER` and `X86_AMD_PSTATE` are not enabled and `X86_ACPI_CPUFREQ` is `m`

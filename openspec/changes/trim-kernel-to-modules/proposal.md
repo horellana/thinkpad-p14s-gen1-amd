@@ -34,7 +34,7 @@ None.
 
 ## Impact
 
-- `scripts/regenerate-defconfig.sh`, the defconfig, `trim.config`,
+- `scripts/regenerate-defconfig.sh`, `scripts/update-linux.sh`, the defconfig, `trim.config`,
   `keep-modules.list`, `required-options.txt`, the initrd module list in `linux.scm`,
   the VM tests, `docs/`.
 - Hardware that was never used here and is not in the keep list will not work until its
