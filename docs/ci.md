@@ -2,7 +2,8 @@
 
 GitHub Actions for this repository. Spec and design:
 `openspec/changes/add-github-ci/`, and `openspec/changes/build-kernel-in-ci/`
-for the kernel build.
+for the kernel build, and `openspec/changes/publish-kernels-for-current-guix/`
+for the newest Guix.
 
 ## Workflows
 
@@ -10,14 +11,17 @@ All in `.github/workflows/`. Every one has `permissions: contents: read`,
 actions pinned to full commit SHAs, a `timeout-minutes` on every job, no
 `pull_request_target` and no secrets. The only exceptions:
 
-- the kernel publish jobs (`publish` in `kernel-build.yml` and in
-  `kernel-update.yml`): `pages: write`, `id-token: write`, the environment
+- the kernel publish jobs (`publish` in `kernel-build.yml`, `kernel-update.yml`
+  and `kernel-newest-guix.yml`): `pages: write`, `id-token: write`, the environment
   `substitutes` and its secret `SUBSTITUTE_SIGNING_KEY`;
 - jobs that look up earlier runs (`authenticate` in `ci.yml`, `confirm`):
   `actions: read`;
 - in `kernel-update.yml`: `plan` has `issues: read`, `report` `issues: write`,
   `advance` `contents: write` (the only job that pushes), and `commit` has the
   environment `channel-updates` and its secret `KERNEL_UPDATE_SIGNING_KEY`.
+
+Only `kernel-newest-guix.yml` may start on `workflow_run`, and only when
+`kernel-update` completes on `master`.
 
 `tests/unit/workflows.bats` enforces these rules and runs `actionlint`.
 
@@ -44,6 +48,9 @@ actions pinned to full commit SHAs, a `timeout-minutes` on every job, no
   `docs/kernel-updates.md`.
 - `kernel-build.yml`: builds or downloads the kernel and checks it, and
   publishes it from `master`. See "Kernel build".
+- `kernel-newest-guix.yml`: every six hours, by hand, and when a `kernel-update`
+  run on `master` ends. Publishes the kernel for the newest Guix if the site
+  lacks it. See "The newest Guix".
 - `build-spike.yml`: manual only. See "Build spike".
 
 ### Tests on master
@@ -79,8 +86,8 @@ introduction from `master` would not help, because the PR can also edit
 `ci.yml` and `kernel-build.yml` run no VM tests. Levels A and B under KVM stay
 on the laptop: they need AMD CPU flags (`sse4a`, `clzero`) that the measured
 Intel runner does not have. Run `scripts/verify.sh` locally for those. Only
-`kernel-update.yml` boots a kernel in CI: level A, emulated
-(`VM_A_ACCEL=tcg`), in its `build` job. It takes about two and
+`kernel-update.yml` and `kernel-newest-guix.yml` boot a kernel in CI: level A,
+emulated (`VM_A_ACCEL=tcg`), in their `build` jobs. It takes about two and
 a half minutes on a runner (`docs/results/emulated-boot.md`).
 
 Accepted risk: green CI is enough to merge. A change to `channel/**`, the
@@ -119,7 +126,8 @@ in 21 min 56 s. Times of this workflow: `docs/results/ci-kernel-build.md`.
   GitHub Pages. It uses the environment `substitutes` and its secret
   `SUBSTITUTE_SIGNING_KEY`, and runs one at a time.
 
-Both workflows that publish (`kernel-build.yml` and `kernel-update.yml`) run
+The three workflows that publish (`kernel-build.yml`, `kernel-update.yml` and
+`kernel-newest-guix.yml`) run
 `scripts/wait-for-artifact.sh github-pages` between the upload and the
 deployment, which waits until GitHub lists the uploaded site and fails after
 about two minutes. A deployment failed on 2026-12-25 without this wait.
@@ -218,6 +226,41 @@ What to do then:
 
 - Find out why they differ. Until it is explained, treat it as possible
   tampering.
+
+## The newest Guix
+
+The pinned Guix and the laptop's Guix can give the kernel different store paths.
+`kernel-newest-guix.yml` covers a laptop that just ran `guix pull`; what that
+means for the laptop, and the accepted risk, are in "The newest Guix" in
+`docs/substitutes.md`. The pin in `ci/channels.lock` stays the one the tests use
+and is raised by hand.
+
+- `check`: `scripts/newest-guix.sh` asks once for the newest commit of the
+  channel in `ci/channels.lock`; every later job uses that commit, through
+  `guix time-machine`, which authenticates it. The job computes the kernel's
+  store path and asks the site for its narinfo. If the site offers it, the run
+  ends green. If the answer is neither that narinfo nor "not found", the run
+  fails and nothing is built.
+- `build`: builds the kernel with that Guix, runs the `post-build` checks and
+  the emulated level A boot, and exports it.
+- `confirm`: needs a second build with the same Guix and the same hash (see "The
+  second build"). It has no access to earlier runs.
+- `publish`: authenticates the channel, then signs and deploys.
+
+`build`, `confirm` and `publish` are skipped when there is nothing to do. The
+workflow opens no issues and changes nothing in the repository.
+`KERNEL_UPDATE_PAUSED` does not pause it.
+
+`scripts/newest-guix.sh OUT_DIR [COMMIT]` writes the commit, a copy of the lock
+that names it and a `guix` wrapper to `OUT_DIR`. The CI image's checkout of Guix
+is a partial clone, which `guix time-machine` cannot complete by itself, so the
+script first fetches the commit into it with Git (`docs/results/newest-guix.md`).
+It looks under `$XDG_CACHE_HOME/guix/checkouts-v2`, by default
+`~/.cache/guix/checkouts-v2`, and changes only a partial clone of the lock's
+URL. `NEWEST_GUIX_LOCK` (optional) names another lock file; unset, it is
+`ci/channels.lock`.
+
+This workflow has not run on GitHub yet.
 
 ## How CI pins Guix
 

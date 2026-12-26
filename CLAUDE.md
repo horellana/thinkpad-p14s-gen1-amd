@@ -27,13 +27,15 @@ Guix channel `thinkpad-p14s-gen1-amd`: package `linux-thinkpad-p14s-gen1-amd`
   `export-kernel.sh` (built kernel to an archive and its description),
   `confirm-kernel.sh` (finds a second build with the same hash),
   `make-substitute-site.sh` (signs it and lays out the static substitute site),
+  `newest-guix.sh` (resolves Guix's newest commit and writes a `guix` that runs
+  it),
   `lib/` (shell and Guile helpers; `site-index.sh` and `site-index.html` write
   the site's page). See `docs/ci.md` and `docs/substitutes.md`.
 - `ci/` (Guix pins and scripts for GitHub Actions: `channels.lock`,
   `image.lock`, `setup-guix.sh`, `build-image.sh`, `image-manifest.scm`, and
   the lists `skipped-kernel-versions.txt` and `accepted-lost-options.txt`) and
   `.github/workflows/` (`ci.yml`, `kernel-build.yml`, `kernel-update.yml`,
-  `build-spike.yml`). Not
+  `kernel-newest-guix.yml`, `build-spike.yml`). Not
   under `channel/`: `guix pull` of this channel compiles every `.scm` there.
 - `keys/` (kernel.org keyring; `keys/signatures/` holds the verified
   `linux-<version>.tar.sign` per version; `keys/substitutes.pub` is the public
@@ -163,7 +165,7 @@ Details and maintainer settings: `docs/ci.md`.
   a second build with the same hash; job `publish` (`master` only) signs it and
   deploys it to GitHub Pages. Not a required check. See `docs/substitutes.md`.
 - `ci.yml` and `kernel-build.yml` run no VM tests (only `kernel-update.yml`
-  does, level A emulated); run `scripts/verify.sh` locally before merging a
+  and `kernel-newest-guix.yml` do, level A emulated); run `scripts/verify.sh` locally before merging a
   change to `channel/**`, the defconfig, `keep-modules.list`, `trim.config` or
   the LLVM pin. Green CI alone is enough to merge (accepted risk).
 - `kernel-update.yml` (daily and by hand, `master` only): jobs `plan`,
@@ -172,6 +174,10 @@ Details and maintainer settings: `docs/ci.md`.
   serves that kernel, and opens an issue when it stops. The repository variable
   `KERNEL_UPDATE_PAUSED` (optional; unset means not paused), set to `true`,
   pauses it. See `docs/kernel-updates.md`.
+- `kernel-newest-guix.yml` (every six hours, by hand, and after each
+  `kernel-update` run on `master`): jobs `check`, `build`, `confirm`,
+  `publish`. If the site lacks the kernel's store path for the newest Guix, it
+  builds, checks, boots, confirms and publishes it. See `docs/ci.md`.
 - `build-spike.yml` (manual only): tries the full-LTO build on a hosted runner
   and records timings; never gates anything. Numbers go to
   `docs/results/ci-build-spike.md` in a signed commit.
@@ -187,7 +193,8 @@ Details and maintainer settings: `docs/ci.md`.
   `pull_request_target`, no secrets, and a clean `actionlint`. The exceptions
   are listed in `docs/ci.md`: `actions: read` for the lookups of earlier runs;
   the substitute key, `pages: write` and `id-token: write` in the `publish`
-  jobs; the bot's key in `commit`, `contents: write` in `advance` and `issues`
+  jobs of the three publishing workflows; `workflow_run` in
+  `kernel-newest-guix.yml`; the bot's key in `commit`, `contents: write` in `advance` and `issues`
   access in `plan` and `report` of `kernel-update.yml`.
 - CI tests: `tests/unit/workflows.bats`, `ci-setup.bats`,
   `build-image.bats`,
@@ -209,6 +216,8 @@ Details and maintainer settings: `docs/ci.md`.
   `tests/integration/export-kernel.bats`, `reuse-kernel.bats`,
   `confirm-kernel.bats` (daemon), `substitute-site.bats` (throwaway keys, HTTP
   server on 127.0.0.1).
+- Newest-Guix tests: `tests/unit/newest-guix.bats`,
+  `substitute-site-guix.bats`, `workflows-newest-guix.bats`.
 
 ## Conventions
 
@@ -219,4 +228,5 @@ Details and maintainer settings: `docs/ci.md`.
   once set up, the update bot's); an unsigned or unauthorized commit breaks
   `guix pull` for the channel.
 - Pushing and publishing are the user's call. Do not push. The kernel update
-  workflow is the one exception the user asked for.
+  workflow is the one exception the user asked for. `kernel-newest-guix.yml`
+  also publishes kernels by itself, but pushes nothing.

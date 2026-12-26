@@ -4,8 +4,9 @@
 channel without manual steps. Spec and design:
 `openspec/changes/publish-kernel-updates-automatically/`.
 
-Status on 2026-12-25: set up but paused. The bot has a key and the workflow has
-not run on GitHub yet. See "Setup by the maintainer" and "What was run".
+Status on 2026-12-25: active. The first manual run found nothing to do. No real
+update has gone through the workflow yet. See "Setup by the maintainer" and
+"What was run".
 
 ## What you do
 
@@ -19,9 +20,11 @@ channels (`docs/install.md`, section 2), refresh `channels.lock` after the pull
 and reconfigure through it.
 
 The kernel is downloaded only if the laptop has the substitute key and URL and
-your Guix computes the same store path as the CI's. Otherwise Guix compiles it,
-which takes hours. Check first with
-`guix build -n linux-thinkpad-p14s-gen1-amd` (see `docs/substitutes.md`).
+your Guix computes a store path that CI published: the one of its pinned Guix or
+of the newest Guix. Otherwise Guix compiles it, without asking, which takes
+hours. Check first with `guix build -n linux-thinkpad-p14s-gen1-amd`. If it says
+the kernel would be built, wait a few hours and pull again (see "The newest
+Guix" in `docs/substitutes.md`).
 
 ## What happens by itself
 
@@ -38,6 +41,10 @@ Once a day, and when started by hand, on `master` only:
 | `publish` | signs the kernel with the substitute key and deploys the site |
 | `advance` | pushes the bot's commit to `master`, only when the live site serves this kernel with the confirmed hash (it waits up to 15 minutes) |
 | `report` | opens or closes issues |
+
+After each run on `master`, `kernel-newest-guix.yml` starts and publishes the
+kernel for the newest Guix too, if the site lacks it. It also runs every six
+hours.
 
 `master` moves last, so `guix pull` does not name a kernel that is not on the
 site. If any job before `advance` fails, `master` does not change. If somebody
@@ -83,6 +90,9 @@ gh variable delete KERNEL_UPDATE_PAUSED     # resume
 A paused workflow runs no job, also when started by hand, and touches no issue.
 Pausing is meant for the next run: cancel one that has started with
 `gh run cancel RUN-ID`.
+
+The variable does not pause `kernel-newest-guix.yml`, which changes the site but
+not the repository.
 
 ## Start by hand
 
@@ -150,7 +160,7 @@ difference in `confirm` needs attention: see "The second build" in `docs/ci.md`.
 ## Setup by the maintainer
 
 Steps 2 to 5 were done on 2026-12-25; step 3 ran from a script equal to the
-commands below. Do it in this order, from a clean checkout of the repository.
+commands below. The updates are active since that day (step 7). Do it in this order, from a clean checkout of the repository.
 
 1. Turn on two-factor authentication for the GitHub account.
 2. In the repository settings, under Environments, create `channel-updates` and
@@ -267,6 +277,9 @@ For running the scripts by hand and for tests. All are optional.
   `gh` command. The key was deleted.
 
 - Setup steps 2 to 5, for real. The environment allows only `master`.
+- The workflow on GitHub, started by hand (run 51867879077): it found nothing to
+  do and ended green in under half a minute.
 
-Not run: the workflow on GitHub, a request for the secret from another branch,
-revocation and recovery.
+Not run: a real update through the workflow (none of the jobs that sign, build,
+publish or push), a request for the secret from another branch, revocation and
+recovery.

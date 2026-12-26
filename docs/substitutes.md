@@ -2,18 +2,26 @@
 
 CI builds `linux-thinkpad-p14s-gen1-amd`, signs it and publishes it as a Guix
 substitute, so that the laptop downloads the kernel instead of compiling it.
-Spec and design: `openspec/changes/build-kernel-in-ci/`.
+Spec and design: `openspec/changes/build-kernel-in-ci/`, and
+`openspec/changes/publish-kernels-for-current-guix/` for the newest Guix.
 
 Status on 2026-12-25: in use. The laptop runs a kernel published this way
-(`docs/results/first-substitute.md`). See "What was run" at the end.
+(`docs/results/first-substitute.md`). The workflow for the newest Guix has not
+run on GitHub yet. See "What was run" at the end.
 
 ## What CI does
 
 The workflow is `.github/workflows/kernel-build.yml` (see `docs/ci.md`). It
-starts on a change that can affect the kernel, and by hand.
-`.github/workflows/kernel-update.yml` also publishes to the same site, with the
-same environment and key, for the automatic updates
-(`docs/kernel-updates.md`; not run on GitHub yet).
+starts on a change that can affect the kernel, and by hand. Two more workflows
+publish to the same site, with the same environment and key:
+
+- `.github/workflows/kernel-update.yml`, for the automatic updates
+  (`docs/kernel-updates.md`);
+- `.github/workflows/kernel-newest-guix.yml`, for the newest Guix (see "The
+  newest Guix").
+
+`kernel-build.yml` and `kernel-update.yml` build with the Guix pinned in
+`ci/channels.lock`.
 
 On a pull request, the `build` job gets the kernel (from the site, from an
 earlier run of the pull request, or by compiling it), runs `post-build` and
@@ -33,16 +41,64 @@ The site holds:
 - the archives, `nar/<sha256>.nar.zst`, about 30 MB each;
 - `kernels.json`, the list of published kernels, newest first;
 - `index.html`, a page for a person who opens the site. It lists the kernels
-  (version, store path, content hash and download size), names a commit that
-  gives the newest one, and shows the URL, the public key, how to use them and what the
+  (version, store path, content hash and download size), names the commit
+  that the newest one belongs to, and shows the URL, the public key, how to use them and what the
   key lets its holder do. The publish job writes it from the site's own files.
 
-It holds up to three kernels. The publish job copies the previous ones from the
-live site. It drops one that does not verify with the current public key. If it
-cannot read the live site, it publishes only the new kernel.
+It holds up to five kernels. The publish job copies the previous ones from the
+live site. When there are too many, kernels of other versions than the one being
+published leave first, oldest first. The kernel that the pinned Guix computes
+for the published version always stays.
+
+It drops a previous kernel that does not verify with the current public key, or
+whose narinfo or archive is not found (404). A 404 for `kernels.json` means a
+new site: only the new kernel is published. Any other failure to read the live
+site (no connection, a time limit, another HTTP error, an index that is not the
+expected one) fails the publication, and the site does not change.
 
 Only the kernel is published. The initrd and the rest of the system are built
 or downloaded as before.
+
+## The newest Guix
+
+### Why the laptop may compile
+
+Guix asks a substitute server for one exact store path. The path depends on the
+recipe: the source, the configuration, the compiler and every other build input.
+So it depends on your Guix revision, not only on the kernel version. If no server
+has that path, Guix compiles the kernel. It does not ask first.
+
+CI publishes the kernel for two Guix revisions: the one pinned in
+`ci/channels.lock`, and the newest one. `kernel-newest-guix.yml` runs every six
+hours, by hand, and after each `kernel-update` run on `master`:
+
+| Job | What it does |
+|---|---|
+| `check` | asks which store path the kernel has with Guix's newest commit; ends the run if the site already offers it |
+| `build` | builds the kernel with that Guix, checks it and boots it in an emulated VM |
+| `confirm` | needs a second build with the same hash |
+| `publish` | signs the kernel and deploys the site |
+
+Often a new Guix does not change the path, and then nothing is built.
+
+### Check before you reconfigure
+
+After `guix pull`:
+
+```sh
+guix build -n linux-thinkpad-p14s-gen1-amd
+```
+
+If the kernel is listed under "would be built", wait a few hours, run
+`guix pull` again and repeat the check. If a build has already started, Ctrl-C
+stops it and harms nothing: the running system does not change.
+
+A gap remains. CI looks only at the newest commit of each run. If your Guix is a
+revision between two runs, and its path differs from both published ones, no
+kernel is published for it. Pulling again, after the next run, moves you to a
+revision that has one. A run that fails, for example because the kernel does not
+build with the newest Guix, publishes nothing either. Check the
+`kernel-newest-guix` runs if waiting does not help.
 
 ## What you trust
 
@@ -79,6 +135,15 @@ signs only that one. This stops a bad build job from getting another package, or
 another version, signed. It does not prove that the content is right, and it does
 not stop someone who can change the workflow or the script. The Guix that does
 this comes from the CI image, pinned by digest in `ci/image.lock`.
+
+For the newest Guix, the path is computed with the commit that the `check` job
+resolved, which the script gets in `SUBSTITUTE_GUIX_COMMIT`. It accepts only
+that commit or the pinned one. The variable is optional: unset or empty, only
+the pinned Guix is accepted.
+
+Accepted risk: there, both builds and the job that holds the key run the newest
+Guix. Guix authenticates it, and the laptop runs the same Guix as root anyway.
+The confirmed hash therefore does not protect against a bad Guix.
 
 ## Setup by the maintainer
 
@@ -220,15 +285,14 @@ done
 
 If your version is listed with another hash, your Guix or channel commit
 computes a different path, usually because the compiler or another build input
-differs from the one in `ci/channels.lock`. Then either:
+differs (see "The newest Guix"). Then either:
 
-- bump `ci/channels.lock` to the laptop's Guix revision, following "Bumping a
-  pin" in `docs/ci.md` (it needs a new CI image), and wait for CI to publish; or
+- wait a few hours, `guix pull` and check again; or
 - compile on the laptop, with `--cores=N` to use more than the daemon's
   default.
 
-If the version is missing, CI has not published it: check the `kernel-build`
-and `kernel-update` runs on `master`.
+If the version is missing, CI has not published it: check the `kernel-build`,
+`kernel-update` and `kernel-newest-guix` runs on `master`.
 
 If the path matches and Guix still wants to build it, check that the key and
 URL are in the running configuration. Guix also remembers a failed lookup for a
@@ -252,7 +316,9 @@ again: once in `build` and, unless a pull request run of that commit still has
 its kernel, once more in `confirm`.
 
 The publish job drops kernels signed with the old key, so they leave the site
-at that publish. Kernels already in the store stay there.
+at that publish. Kernels already in the store stay there. If the newest Guix's
+path differs from the pinned one's, its kernel leaves too: the next
+`kernel-newest-guix` run publishes it again, or start that workflow by hand.
 
 After a leak:
 
@@ -270,8 +336,8 @@ After a leak:
 Remove the URL and `thinkpad-kernel-key` from the configuration, reconfigure and
 restart `guix-daemon`. The laptop compiles the kernel again.
 
-To retire the feature, also delete the secret, both publishing workflows and the
-site. The automatic updates cannot advance `master` without publishing.
+To retire the feature, also delete the secret, the three publishing workflows and
+the site. The automatic updates cannot advance `master` without publishing.
 
 ## When the site is down
 
@@ -298,7 +364,11 @@ real site.
 - The whole path from `publish` to a laptop running the downloaded kernel:
   `docs/results/first-substitute.md`.
 
-Not run: the key rotation, going back to local builds, `--fallback`, the loop
+- Running the newest Guix on a hosted runner, from a throwaway branch: getting
+  it and computing the kernel's path (`docs/results/newest-guix.md`). It did not
+  build or publish a kernel.
+
+Not run: `kernel-newest-guix.yml` on GitHub, the key rotation, going back to local builds, `--fallback`, the loop
 that lists the site's kernels, and a run from another branch that asks for the
 secret. The GitHub setting names were not checked against the current settings
 pages. The `confirm` job has run on GitHub only with a kernel that the site

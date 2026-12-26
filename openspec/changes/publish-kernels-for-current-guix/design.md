@@ -59,6 +59,8 @@ for every workflow that publishes; only a 404 for `kernels.json` means a new sit
 - [Computing the newest Guix may take several minutes] -> it is measured in task 1.1;
   it only runs in this workflow.
 - [The newest Guix is broken] -> the run fails; the kernel for the pinned Guix stays.
+- [A site full of one version] -> only the pinned Guix's path is sure to stay; the next
+  run publishes the newest Guix's kernel again.
 - [A laptop with a Guix between both] -> it may compile; `guix build -n` shows it.
 - [The job with the key runs a newer Guix] -> it is authenticated as `guix pull` does,
   and the laptop runs the same Guix as root. Both builds use it too, so the confirmed

@@ -67,7 +67,7 @@ channel/                 only Guile modules and their aux files (what guix pull 
                                                   check-required-options.sh
 scripts/                 update-linux.sh, regenerate-defconfig.sh, smoke-check.sh,
                          verify.sh (stages/), vm/ (VM tests), firmware-allowlist.txt,
-                         export-kernel.sh, make-substitute-site.sh
+                         export-kernel.sh, make-substitute-site.sh, newest-guix.sh
 keys/                    pinned kernel.org signing keys (kernel-org.gpg),
                          signatures/ (verified linux-<version>.tar.sign per version) and
                          substitutes.pub (kernel substitutes)
@@ -77,7 +77,8 @@ manifest.scm             tools for tests (manifest-kernel.scm may add the slow-t
 tests/                   bats: unit/, integration/, vm/, stubs/, fixtures/, helpers/
 ci/                      Guix and image pins and scripts for GitHub Actions (see docs/ci.md)
 ci/*.txt                 skipped versions and accepted option losses of the updates
-.github/workflows/       ci.yml, kernel-build.yml, kernel-update.yml, build-spike.yml
+.github/workflows/       ci.yml, kernel-build.yml, kernel-update.yml,
+                         kernel-newest-guix.yml, build-spike.yml
 docs/                    install, ci, substitutes, kernel-updates, measurement, modprobed-db,
                          manual-checks, results/
 openspec/                specs, design and tasks of the change
@@ -87,7 +88,8 @@ openspec/                specs, design and tasks of the change
 
 Updates are meant to be automatic: a daily workflow takes new kernel.org
 releases, so that the laptop only needs `guix pull` and
-`guix system reconfigure`. It has not run on GitHub yet. How to pause it, skip a
+`guix system reconfigure`. It is active, but no real update has gone through it
+yet. How to pause it, skip a
 version and go back: [docs/kernel-updates.md](docs/kernel-updates.md).
 
 By hand, only with `scripts/update-linux.sh`. It reads kernel.org's
@@ -141,12 +143,14 @@ GitHub Actions runs on pull requests to `master` and on pushes to `master`:
 channel authentication, then the `unit`, `integration` and `slow` stages of
 `scripts/verify.sh`, on a pinned Guix (`ci/channels.lock`). A push to `master`
 skips those stages if the same commit passed them in its pull request. The VM
-tests of `scripts/verify.sh` stay local; only the kernel update workflow boots a
-kernel in CI, emulated.
+tests of `scripts/verify.sh` stay local; only the kernel update and newest-Guix
+workflows boot a kernel in CI, emulated.
 
 Changes that affect the kernel are also built and checked in CI, and from
 `master` the kernel is published as a signed Guix substitute for the
-maintainer's laptop. You do not need it to use the channel: without it, Guix
+maintainer's laptop, for CI's pinned Guix and for the newest one. With another
+Guix revision the kernel may be compiled instead; check with
+`guix build -n linux-thinkpad-p14s-gen1-amd`. You do not need it to use the channel: without it, Guix
 compiles the kernel. Authorizing its key would trust its holder with any
 package, not only the kernel; read [docs/substitutes.md](docs/substitutes.md)
 first.
