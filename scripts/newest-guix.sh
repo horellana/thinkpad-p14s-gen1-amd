@@ -4,6 +4,8 @@
 # ci/channels.lock (NEWEST_GUIX_LOCK).  Writes to OUT_DIR, which must be absent
 # or empty: commit, channels.scm (the lock with only the commit replaced) and
 # bin/guix, which runs guix through "time-machine" with that channels file.
+# A partial clone of the channel in Guix's checkout cache is first completed
+# with the commit: Guix cannot do that itself, and the CI image holds one.
 # Prints the commit.  Exit status: 0, 1 on failure, 2 on bad arguments.
 set -euo pipefail
 export LC_ALL=C
@@ -41,21 +43,47 @@ pin=$(command grep -oE '\(commit [^)]*\)' -- "$lock" || true)
   die "$lock does not pin exactly one commit"
 pinned=${BASH_REMATCH[1]}
 
+# retry COMMAND...: up to 3 attempts; Guix's server often answers 504.
+retry() {
+  local n
+  for n in 1 2 3; do
+    "$@" && return 0
+    echo "newest-guix: attempt $n of 3 failed" >&2
+    ((n == 3)) || sleep $((n * 5))
+  done
+  return 1
+}
+
+url=$(command grep -oE '\(url "[^"]*"\)' -- "$lock" || true)
+[[ "$url" =~ ^\(url\ \"([^\"]+)\"\)$ ]] || die "$lock does not name exactly one URL"
+url=${BASH_REMATCH[1]}
+
 guix=$(command -v guix) || die "guix not found"
 guix=$(realpath -s -- "$guix")
 
+# The x keeps the trailing newlines, so that extra lines are seen.
+ask() {
+  answer=$(timeout -k 10 120 git ls-remote -- "$url" refs/heads/master && printf x)
+}
+
 if [[ -z "$commit" ]]; then
-  url=$(command grep -oE '\(url "[^"]*"\)' -- "$lock" || true)
-  [[ "$url" =~ ^\(url\ \"([^\"]+)\"\)$ ]] || die "$lock does not name exactly one URL"
-  url=${BASH_REMATCH[1]}
-  # The x keeps the trailing newlines, so that extra lines are seen.
-  answer=$(timeout -k 10 120 git ls-remote -- "$url" refs/heads/master && printf x) ||
-    die "cannot ask $url for its master branch"
+  retry ask || die "cannot ask $url for its master branch"
   tail=$'\trefs/heads/master\n'
   [[ "${answer%x}" =~ ^([0-9a-f]{40})"$tail"$ ]] ||
     die "unexpected answer from $url"
   commit=${BASH_REMATCH[1]}
 fi
+
+# A complete checkout is left to Guix.
+for checkout in "${XDG_CACHE_HOME:-$HOME/.cache}"/guix/checkouts-v2/*/; do
+  [[ -d "$checkout.git" &&
+    "$(git -C "$checkout" config --get remote.origin.promisor)" == true &&
+    "$(git -C "$checkout" config --get remote.origin.url)" == "$url" ]] || continue
+  retry timeout -k 10 5m git -C "$checkout" fetch -q --no-filter "$url" "$commit" >&2 ||
+    die "cannot fetch $commit from $url"
+  retry timeout -k 10 5m git -C "$checkout" reset -q --hard "$commit" >&2 ||
+    die "cannot check out $commit in $checkout"
+done
 
 # Leave nothing behind if writing fails.
 cleanup() {

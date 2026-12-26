@@ -7,17 +7,23 @@
 #   kernels.json              the store hashes listed, newest first
 #   index.html                the page that explains the site
 # Only the kernel this checkout's channel builds to is signed, and only without
-# references.
-# A deployment replaces the whole site, so up to two previous kernels of the
-# live site SITE_URL are copied unchanged. The live site is untrusted: what does
-# not check out is dropped with a warning. On failure OUT_DIR is not written.
+# references. The Guix that the description names computes that path: it has to
+# be the one of ci/channels.lock or SUBSTITUTE_GUIX_COMMIT.
+# A deployment replaces the whole site, so up to four previous kernels of the
+# live site SITE_URL are copied unchanged. Kernels of other versions than the
+# new one leave first, and the pinned Guix's path stays. The live site is
+# untrusted: what does not check out is dropped with a warning. A site that
+# cannot be read stops the script; only what it says it does not have is missing.
+# On failure OUT_DIR is not written.
 #
 # SUBSTITUTE_CONFIRMED_HASH (required) is the nar hash that a second build
 # confirmed (scripts/confirm-kernel.sh); another one is never signed.
+# SUBSTITUTE_GUIX_COMMIT (optional) is the newer Guix that the kernel may have
+# been built with (scripts/newest-guix.sh).
 # SUBSTITUTE_PUBLIC_KEY overrides keys/substitutes.pub.
 # SUBSTITUTE_EXPECTED_PATH, for tests only, replaces the store path computed
 # from the channel.
-# Needs guix, jq, curl and sha256sum on PATH.
+# Needs guix, jq, curl and sha256sum on PATH, and git for a newer Guix.
 set -euo pipefail
 
 die() {
@@ -106,12 +112,34 @@ nar_hash=$(jq -r .nar_hash "$description")
 store_path=$(jq -r .store_path "$description")
 [[ "$store_path" =~ $kernel_re ]] || die "not the kernel package: $store_path"
 new_hash=${BASH_REMATCH[1]}
+version=${store_path##*-}
+pinned=$(sed -nE 's/.*\(commit "([0-9a-f]{40})"\).*/\1/p' "$repo/ci/channels.lock")
+guix_commit=$(jq -r .guix_commit "$description")
+[[ "$guix_commit" == "$pinned" || "$guix_commit" == "${SUBSTITUTE_GUIX_COMMIT-}" ]] ||
+  die "built with Guix $guix_commit, which is neither the pinned one nor SUBSTITUTE_GUIX_COMMIT"
+
+# computed_path GUIX: the store path of this checkout's kernel with that guix.
+computed_path() {
+  "$1" repl -L "$repo/channel" -- "$repo/scripts/lib/expected-kernel.scm"
+}
+
 # The name alone would let a bad build job have any "kernel" signed, so the
 # path must be the one this commit yields.
+pinned_hash=''
 if [[ -n "${SUBSTITUTE_EXPECTED_PATH+set}" ]]; then
   expected=$SUBSTITUTE_EXPECTED_PATH
 else
-  expected=$(guix repl -L "$repo/channel" -- "$repo/scripts/lib/expected-kernel.scm") ||
+  guix_used=guix
+  if [[ "$guix_commit" != "$pinned" ]]; then
+    "$repo/scripts/newest-guix.sh" "$work/guix" "$guix_commit" >/dev/null ||
+      die "cannot set up Guix $guix_commit"
+    guix_used=$work/guix/bin/guix
+    pinned_path=$(computed_path guix) ||
+      die "cannot compute the path of the pinned Guix's kernel"
+    [[ "$pinned_path" =~ $kernel_re ]] || die "not a kernel path: '$pinned_path'"
+    pinned_hash=${BASH_REMATCH[1]}
+  fi
+  expected=$(computed_path "$guix_used") ||
     die "cannot compute the path of this checkout's kernel"
 fi
 [[ "$expected" =~ $kernel_re ]] || die "not a kernel path: '$expected'"
@@ -130,16 +158,20 @@ cp "$artifact/kernel.nar.zst" "$archive"
 sum=$(sha256sum "$archive")
 [[ "${sum%% *}" == "$archive_sha256" ]] || die "the archive's hash is not the description's"
 
-narinfo_helper sign "$key" "$public" "$description" "$archive" \
-  "nar/$archive_sha256.nar.zst" >"$site/$new_hash.narinfo" ||
-  die "cannot sign $store_path"
-
-# fetch PATH FILE MAX_BYTES SECONDS: download PATH of the live site.
+# fetch PATH FILE MAX_BYTES SECONDS: download PATH of the live site. Fails when
+# the site does not have it (404, or no such file). Anything else that goes wrong
+# ends the script: publishing would drop what could not be read.
 fetch() {
-  curl --silent --show-error --fail --globoff --proto "=$protocol" \
+  local code status=0
+  code=$(curl --silent --show-error --fail --globoff --proto "=$protocol" \
     --connect-timeout 20 --max-time "$4" --max-filesize "$3" \
-    --output "$2" "$site_url/$1" &&
-    [[ "$(stat -c %s "$2")" -le "$3" ]]
+    --write-out '%{http_code}' --output "$2" "$site_url/$1") || status=$?
+  # For curl, 37 is a missing file and 22 an HTTP error.
+  case $protocol:$status:$code in
+    file:37:* | http*:22:404) return 1 ;;
+    file:0:* | http*:0:200) [[ "$(stat -c %s "$2")" -gt "$3" ]] || return 0 ;;
+  esac
+  die "cannot read $site_url/$1 (curl status $status, HTTP $code)"
 }
 
 # field NAME FILE: the value of the only NAME line of a narinfo.
@@ -147,11 +179,11 @@ field() {
   [[ "$(command grep -c "^$1:" "$2")" -eq 1 ]] && sed -n "s/^$1: //p" "$2"
 }
 
-# keep_previous HASH: add that kernel of the live site, unchanged.
-keep_previous() {
-  local hash=$1 narinfo=$work/previous.narinfo download=$work/previous.nar.zst
+# get_previous HASH: download that kernel of the live site and check it.
+declare -A versions
+get_previous() {
+  local hash=$1 narinfo=$work/previous/$1.narinfo download=$work/previous/$1.nar.zst
   local path url size name sum content
-  rm -f "$narinfo" "$download"
   fetch "$hash.narinfo" "$narinfo" 65536 60 || return 1
   narinfo_helper verify "$public" "$narinfo" || return 1
   path=$(field StorePath "$narinfo") || return 1
@@ -169,34 +201,62 @@ keep_previous() {
   [[ "$(stat -c %s "$download")" == "$size" ]] || return 1
   sum=$(sha256sum "$download") || return 1
   [[ "${sum%% *}" == "$name" ]] || return 1
-  mv "$download" "$site/$url"
-  mv "$narinfo" "$site/$hash.narinfo"
+  versions[$hash]=${path##*-}
 }
 
-kernels=("$new_hash")
+mkdir "$work/previous"
 index=$work/index.json
 previous=''
-# We write at most three entries, so no more are read.
+# We write at most five entries, so no more are read.
 if ! fetch kernels.json "$index" 65536 60; then
-  warn "cannot read $site_url/kernels.json; publishing only the new kernel"
-elif ! previous=$(jq -ers --arg hash_re "$hash_re" '
+  warn "there is no $site_url/kernels.json; publishing only the new kernel"
+else
+  previous=$(jq -ers --arg hash_re "$hash_re" '
     if length == 1 and (.[0]
       | type == "object" and .schema == 1
         and (.kernels | type == "array"
              and all(type == "string" and test("\\A" + $hash_re + "\\z"))))
-    then .[0].kernels[:3] | join(" ")
-    else error("unknown index") end' "$index"); then
-  previous=''
-  warn "unknown index at $site_url/kernels.json; publishing only the new kernel"
+    then .[0].kernels[:5] | join(" ")
+    else error("unknown index") end' "$index") ||
+    die "unknown index at $site_url/kernels.json"
 fi
+found=()
 for hash in $previous; do
-  ((${#kernels[@]} < 3)) || break
-  [[ " ${kernels[*]} " != *" $hash "* ]] || continue
-  if keep_previous "$hash"; then
-    kernels+=("$hash")
+  [[ " $new_hash ${found[*]} " != *" $hash "* ]] || continue
+  if get_previous "$hash"; then
+    found+=("$hash")
   else
     warn "dropping the previous kernel $hash"
   fi
+done
+
+# Four stay besides the new one: first the pinned Guix's, then those of this
+# version, then the others, each time the newest first.
+staying=()
+for rank in pinned current other; do
+  for hash in "${found[@]}"; do
+    case $rank in
+      pinned) [[ "$hash" == "$pinned_hash" ]] || continue ;;
+      current) [[ "${versions[$hash]}" == "$version" ]] || continue ;;
+    esac
+    [[ " ${staying[*]} " != *" $hash "* ]] || continue
+    ((${#staying[@]} >= 4)) || staying+=("$hash")
+  done
+done
+
+# Signed only now, when nothing about the live site can stop the script.
+narinfo_helper sign "$key" "$public" "$description" "$archive" \
+  "nar/$archive_sha256.nar.zst" >"$site/$new_hash.narinfo" ||
+  die "cannot sign $store_path"
+
+# The index keeps the order of the live one.
+kernels=("$new_hash")
+for hash in "${found[@]}"; do
+  [[ " ${staying[*]} " == *" $hash "* ]] || continue
+  url=$(field URL "$work/previous/$hash.narinfo")
+  mv "$work/previous/$hash.nar.zst" "$site/$url"
+  mv "$work/previous/$hash.narinfo" "$site/$hash.narinfo"
+  kernels+=("$hash")
 done
 
 echo 'StoreDir: /gnu/store' >"$site/nix-cache-info"
