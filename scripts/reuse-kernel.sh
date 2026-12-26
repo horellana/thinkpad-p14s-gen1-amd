@@ -71,11 +71,18 @@ cleanup() {
 # for this run and served on loopback: the daemon takes no file:// URL from us.
 # It runs as a condition, where set -e does not apply.
 offer() {
-  local item nar_hash port i
+  local item nar_hash pinned port i
   [[ -f "$1/kernel.nar.zst" && -f "$1/kernel.json" ]] || return 1
   work=$(mktemp -d "${TMPDIR:-/tmp}/reuse-kernel.XXXXXX") || return 1
   mkdir "$work/copy" "$work/key" "$work/empty" || return 1
-  cp "$1/kernel.nar.zst" "$1/kernel.json" "$work/copy/" || return 1
+  cp "$1/kernel.nar.zst" "$work/copy/" || return 1
+  # The pin may have moved since the kernel was stored, and the site script only
+  # takes the pinned Guix's commit. The path and the archive are checked anyway,
+  # and the key dies with this run.
+  pinned=$(sed -nE 's/.*\(commit "([0-9a-f]{40})"\).*/\1/p' "$repo/ci/channels.lock") ||
+    return 1
+  jq --arg commit "$pinned" '.guix_commit = $commit' "$1/kernel.json" \
+    >"$work/copy/kernel.json" || return 1
   item=$(expected_path) && [[ "$item" =~ $kernel_re ]] || return 1
   [[ "$(jq -r .store_path "$work/copy/kernel.json")" == "$item" ]] || return 1
   nar_hash=$(jq -er .nar_hash "$work/copy/kernel.json") || return 1

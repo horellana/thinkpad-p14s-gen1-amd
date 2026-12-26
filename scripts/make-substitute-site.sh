@@ -10,10 +10,11 @@
 # references. The Guix that the description names computes that path: it has to
 # be the one of ci/channels.lock or SUBSTITUTE_GUIX_COMMIT.
 # A deployment replaces the whole site, so up to four previous kernels of the
-# live site SITE_URL are copied unchanged. Kernels of other versions than the
-# new one leave first, and the pinned Guix's path stays. The live site is
-# untrusted: what does not check out is dropped with a warning. A site that
-# cannot be read stops the script; only what it says it does not have is missing.
+# live site SITE_URL are copied unchanged. The pinned Guix's path stays; of the
+# others the lowest versions leave first. The live site is untrusted: what does
+# not check out is dropped with a warning. A download is tried three times; a
+# site that cannot be read then stops the script, and only what it says it does
+# not have is missing.
 # On failure OUT_DIR is not written.
 #
 # SUBSTITUTE_CONFIRMED_HASH (required) is the nar hash that a second build
@@ -112,7 +113,6 @@ nar_hash=$(jq -r .nar_hash "$description")
 store_path=$(jq -r .store_path "$description")
 [[ "$store_path" =~ $kernel_re ]] || die "not the kernel package: $store_path"
 new_hash=${BASH_REMATCH[1]}
-version=${store_path##*-}
 pinned=$(sed -nE 's/.*\(commit "([0-9a-f]{40})"\).*/\1/p' "$repo/ci/channels.lock")
 guix_commit=$(jq -r .guix_commit "$description")
 [[ "$guix_commit" == "$pinned" || "$guix_commit" == "${SUBSTITUTE_GUIX_COMMIT-}" ]] ||
@@ -158,19 +158,34 @@ cp "$artifact/kernel.nar.zst" "$archive"
 sum=$(sha256sum "$archive")
 [[ "${sum%% *}" == "$archive_sha256" ]] || die "the archive's hash is not the description's"
 
-# fetch PATH FILE MAX_BYTES SECONDS: download PATH of the live site. Fails when
-# the site does not have it (404, or no such file). Anything else that goes wrong
-# ends the script: publishing would drop what could not be read.
+# fetch PATH FILE MAX_BYTES SECONDS: download PATH of the live site, in up to
+# three attempts of at most SECONDS each. Fails when the site does not have it
+# (404, or no such file). Anything else that goes wrong three times ends the
+# script: publishing would drop what could not be read.
+# All downloads together have ten minutes: the publish job has thirty.
+deadline=''
 fetch() {
-  local code status=0
-  code=$(curl --silent --show-error --fail --globoff --proto "=$protocol" \
-    --connect-timeout 20 --max-time "$4" --max-filesize "$3" \
-    --write-out '%{http_code}' --output "$2" "$site_url/$1") || status=$?
-  # For curl, 37 is a missing file and 22 an HTTP error.
-  case $protocol:$status:$code in
-    file:37:* | http*:22:404) return 1 ;;
-    file:0:* | http*:0:200) [[ "$(stat -c %s "$2")" -gt "$3" ]] || return 0 ;;
-  esac
+  local code status attempt left
+  [[ -n "$deadline" ]] || deadline=$((SECONDS + 600))
+  for attempt in 1 2 3; do
+    left=$((deadline - SECONDS))
+    ((left > 0)) || die "cannot read $site_url/$1: no time left for downloads"
+    ((left < $4)) || left=$4
+    status=0
+    code=$(curl --silent --show-error --fail --globoff --proto "=$protocol" \
+      --connect-timeout 20 --max-time "$left" --max-filesize "$3" \
+      --write-out '%{http_code}' --output "$2" "$site_url/$1") || status=$?
+    # For curl, 37 is a missing file and 22 an HTTP error.
+    case $protocol:$status:$code in
+      file:37:* | http*:22:404)
+        rm -f "$2"
+        return 1
+        ;;
+      file:0:* | http*:0:200) [[ "$(stat -c %s "$2")" -gt "$3" ]] || return 0 ;;
+    esac
+    rm -f "$2"
+    ((attempt == 3)) || sleep $((3 + RANDOM % 5))
+  done
   die "cannot read $site_url/$1 (curl status $status, HTTP $code)"
 }
 
@@ -197,7 +212,7 @@ get_previous() {
   [[ "$content" =~ ^sha256:[0-9a-df-np-sv-z]{52}$ ]] || return 1
   # The kernel is about 30 MB; the bound only limits what the site can make us
   # download.
-  fetch "$url" "$download" 268435456 600 || return 1
+  fetch "$url" "$download" 268435456 120 || return 1
   [[ "$(stat -c %s "$download")" == "$size" ]] || return 1
   sum=$(sha256sum "$download") || return 1
   [[ "${sum%% *}" == "$name" ]] || return 1
@@ -230,18 +245,15 @@ for hash in $previous; do
   fi
 done
 
-# Four stay besides the new one: first the pinned Guix's, then those of this
-# version, then the others, each time the newest first.
+# Four stay besides the new one: the pinned Guix's, then those of the highest
+# versions, within one the last published, which the live index lists first.
 staying=()
-for rank in pinned current other; do
-  for hash in "${found[@]}"; do
-    case $rank in
-      pinned) [[ "$hash" == "$pinned_hash" ]] || continue ;;
-      current) [[ "${versions[$hash]}" == "$version" ]] || continue ;;
-    esac
-    [[ " ${staying[*]} " != *" $hash "* ]] || continue
-    ((${#staying[@]} >= 4)) || staying+=("$hash")
-  done
+[[ -z "$pinned_hash" || " ${found[*]} " != *" $pinned_hash "* ]] ||
+  staying=("$pinned_hash")
+ranked=$(for hash in "${found[@]}"; do echo "${versions[$hash]} $hash"; done |
+  sort -s -k1,1Vr | cut -d' ' -f2)
+for hash in $ranked; do
+  [[ "$hash" == "$pinned_hash" ]] || ((${#staying[@]} >= 4)) || staying+=("$hash")
 done
 
 # Signed only now, when nothing about the live site can stop the script.
